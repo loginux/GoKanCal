@@ -1,22 +1,56 @@
 #!/bin/sh /etc/rc.common
-# 放在 OpenWrt 的 /etc/init.d/gokancal，然后 /etc/init.d/gokancal enable
-START=95
+# GoKanCal · 板历 —— OpenWrt procd 启动脚本
+#
+# 安装：
+#   cp gokancal.init /etc/init.d/gokancal && chmod +x /etc/init.d/gokancal
+#   /etc/init.d/gokancal enable
+#   /etc/init.d/gokancal start
+#
+# 本脚本按「程序和数据库都放外置卡（TF/SD）」布局编写：
+#   /mnt/mmcblk0p1/gokancal/gokancal-linux-armv7   二进制
+#   /mnt/mmcblk0p1/gokancal/data/gokancal.db       数据库
+# 这样 NAND 上只放只读固件，减少擦写。若装在 NAND 或 /opt，改下面四个变量即可。
+
+START=98
 STOP=10
 USE_PROCD=1
 
-PROG=/opt/gokancal/gokancal
-DB=/opt/gokancal/data/gokancal.db
-ADDR=:8080
+DIR=/mnt/mmcblk0p1/gokancal
+PROG=$DIR/gokancal-linux-armv7
+DATA=$DIR/data
+DB=$DATA/gokancal.db
+ADDR=:5001
+
+# 程序和库都在外置卡上，等挂载点就绪再起；
+# 否则 procd 会以 "File not found" 反复重启直到超过 respawn 阈值而放弃
+boot() {
+	sleep 30
+	start
+}
 
 start_service() {
-	procd_open_instance
+	[ -x "$PROG" ] || return 1
+	mkdir -p "$DATA"
+
+	procd_open_instance gokancal
+	procd_set_param chdir "$DIR"
 	procd_set_param command "$PROG" -addr "$ADDR" -db "$DB"
-	procd_set_param respawn 3600 5 0
+	# Go 运行时内存上限：板子（IPQ4019）通常 512M，限制一下更稳妥
+	procd_set_param env GOMEMLIMIT=128MiB
+	# threshold=3600s 内崩溃超过 5 次则停止重启；退避 5s
+	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1
+	# 二进制被替换时自动重启，升级时直接覆盖文件即可
+	procd_set_param file "$PROG"
 	procd_close_instance
 }
 
 stop_service() {
-	kill $(pidof gokancal) 2>/dev/null
+	:
+}
+
+reload_service() {
+	stop
+	start
 }

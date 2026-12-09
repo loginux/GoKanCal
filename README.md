@@ -150,20 +150,21 @@ tasks(id, project_id, title, descr, status, priority,
 ### OpenWrt / IPQ4019
 
 ```sh
-# 1. 文件
-mkdir -p /opt/gokancal/data
-scp dist/gokancal-linux-armv7 root@<路由器>:/opt/gokancal/gokancal
-ssh root@<路由器> 'chmod +x /opt/gokancal/gokancal'
+# 1. 文件（放到外置 TF/SD 卡，减少 NAND 擦写）
+ssh root@<路由器> 'mkdir -p /mnt/mmcblk0p1/gokancal/data'
+scp dist/gokancal-linux-armv7 root@<路由器>:/mnt/mmcblk0p1/gokancal/
+ssh root@<路由器> 'chmod +x /mnt/mmcblk0p1/gokancal/gokancal-linux-armv7'
 
-# 2. 开机自启
+# 2. 开机自启（脚本里已带 boot 延迟，等挂载点就绪）
 scp deploy/gokancal.init root@<路由器>:/etc/init.d/gokancal
 ssh root@<路由器> 'chmod +x /etc/init.d/gokancal && /etc/init.d/gokancal enable && /etc/init.d/gokancal start'
 
-# 3. 浏览器打开 http://<路由器IP>:8080
+# 3. 浏览器打开 http://<路由器IP>:5001
 ```
 
-数据库默认 `/opt/gokancal/data/gokancal.db`。如果 `/opt` 在 NAND 上，建议把 `-db` 指到 TF 卡
-（如 `-db /mnt/sda1/gokancal.db`）减少写 NAND —— 改 `deploy/gokancal.init` 里的 `DB` 即可。
+默认端口 **5001**、数据库 `/mnt/mmcblk0p1/gokancal/data/gokancal.db`，都在 `deploy/gokancal.init`
+开头的四个变量里（`DIR` / `PROG` / `DATA` / `ADDR`）。装在 NAND 或 `/opt` 时改这几个变量即可；
+用 `logread -e gokancal` 看日志。
 
 ### Linux（systemd）
 
