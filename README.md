@@ -3,7 +3,9 @@
 <img src="res/icon_128.png" width="72" align="right" alt="GoKanCal">
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![build](https://github.com/loginux/gokancal/actions/workflows/build.yml/badge.svg)](https://github.com/loginux/gokancal/actions/workflows/build.yml)
+[![build](https://github.com/loginux/GoKanCal/actions/workflows/build.yml/badge.svg)](https://github.com/loginux/GoKanCal/actions/workflows/build.yml)
+[![version](https://img.shields.io/github/v/tag/loginux/GoKanCal?label=version)](https://github.com/loginux/GoKanCal/releases)
+[![changelog](https://img.shields.io/badge/changelog-查看-informational)](CHANGELOG.md)
 
 浏览器里用的多项目待办应用。**GoKanCal = Kanban + Calendar**，两个核心视图：看板与日历。
 项目下挂任务，四个状态列（待办 / 进行中 / 挂起 / 已完成），另有日历视图按截止日期排布，
@@ -71,6 +73,9 @@ deploy/gokancal.init   OpenWrt procd 启动脚本
 build.sh               一次产出三个平台 + SHA256SUMS
 Makefile               同上，习惯用 make 的话
 AGENTS.md              给 AI Agent / 协作者的硬约束与评审清单
+CHANGELOG.md           版本更新记录
+LICENSE                MIT 许可证
+mcp/                   MCP 桥接（把 HTTP API 暴露成 agent 可调用的工具）
 dist/                  构建产物
 res/                   应用图标：gokancal.svg 源文件、gokancal.ico、各档 PNG
 kanban-prototype.html  早期设计原型，仅存档，不参与构建
@@ -264,7 +269,7 @@ systemctl daemon-reload && systemctl enable --now gokancal
 - 已完成列的「更早」展开状态只记在内存，刷新或切视图后回到收起；折叠状态没有按项目分别记忆。
 - 自绘日期/时间浮层没有键盘导航（Tab/方向键选择），目前只能鼠标点选。
 
-具体约束、评审清单与技术债见 [`AGENTS.md`](./AGENTS.md)。
+具体约束、评审清单与技术债见 [`AGENTS.md`](./AGENTS.md)；各版本改了什么见 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ## 许可证
 
