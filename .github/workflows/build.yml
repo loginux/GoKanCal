@@ -119,14 +119,13 @@ jobs:
       - name: 合并产物并打包 MCP
         run: |
           mkdir -p release
-          # 三个二进制平铺到 release/
+          # 三个二进制平铺到 release/（artifact 各自解在自己名字的目录下）
           find dist -type f -not -name SHA256SUMS -exec cp {} release/ \;
-          # 校验和也带过来
-          cp dist/SHA256SUMS release/SHA256SUMS
           # MCP 桥接是零依赖 Python 脚本，打成 tar.gz 随 release 发布
           tar -czf release/gokancal-mcp.tar.gz -C mcp .
-          # 统一用相对文件名重算校验和（三个二进制 + MCP 归档）
+          # 统一用相对文件名生成校验和（三个二进制 + MCP 归档）
           ( cd release && sha256sum gokancal-windows-amd64.exe gokancal-linux-amd64 gokancal-linux-armv7 gokancal-mcp.tar.gz > SHA256SUMS )
+          ls -l release/
           cat release/SHA256SUMS
 
       - name: 创建 GitHub Release
