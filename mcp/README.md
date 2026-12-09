@@ -37,10 +37,17 @@
 | `list_projects` | 列项目 |
 | `create_task` | 建任务 |
 | `update_task` | 全量更新（含「标完成」，循环会自动生成下一次） |
-| `delete_task` | 删任务 |
+| `delete_task` | 把任务移入回收站（软删除，可恢复） |
+| `list_trash` | 查看回收站 |
+| `restore_task` | 从回收站恢复任务 |
+| `delete_project` | 删项目（项目与其下任务一起进回收站） |
+| `restore_project` | 从回收站恢复项目及其任务 |
 | `create_project` | 建项目 |
 | `update_project` | 改名/改色 |
 | `get_settings` | 读设置 |
+
+> **故意不提供「彻底删除」和「清空回收站」**：这两个操作不可逆，不该交给 agent 调用。
+> 要清空回收站请在界面里操作（设置面板或回收站视图），让用户自己确认。
 
 ## 手动测试
 

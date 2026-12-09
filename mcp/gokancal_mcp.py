@@ -22,7 +22,7 @@ import urllib.request
 import urllib.error
 
 SERVER_NAME = "gokancal"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "1.1.0"
 
 
 def _resolve_base():
@@ -146,11 +146,44 @@ TOOLS = [
     },
     {
         "name": "delete_task",
-        "description": "删除单个任务。不可撤销。",
+        "description": "把任务移入回收站（软删除）。之后可用 restore_task 恢复；"
+                       "只有用户在界面上「彻底删除」才会真正销毁。",
         "inputSchema": {
             "type": "object",
             "required": ["id"],
             "properties": {"id": {"type": "string", "description": "任务 ID"}},
+        },
+    },
+    {
+        "name": "list_trash",
+        "description": "查看回收站内容（已软删除、仍可恢复的项目与任务）。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "restore_task",
+        "description": "把任务从回收站恢复。若它所属的项目也在回收站，项目会被一并恢复。",
+        "inputSchema": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {"id": {"type": "string", "description": "任务 ID"}},
+        },
+    },
+    {
+        "name": "delete_project",
+        "description": "删除项目（软删除）：项目与它下面的任务一起进回收站，可用 restore_project 恢复。",
+        "inputSchema": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {"id": {"type": "string", "description": "项目 ID"}},
+        },
+    },
+    {
+        "name": "restore_project",
+        "description": "从回收站恢复项目，并把它下面被一起删掉的任务全部恢复。",
+        "inputSchema": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {"id": {"type": "string", "description": "项目 ID"}},
         },
     },
     {
@@ -274,6 +307,41 @@ def call_update_task(args):
 
 def call_delete_task(args):
     api("DELETE", "/tasks/" + args["id"])
+    return {"ok": True, "movedTo": "trash"}
+
+
+def call_list_trash(args):
+    snap = api("GET", "/state")
+    tr = snap.get("trash") or {}
+    proj = {p["id"]: p["name"] for p in snap.get("projects", [])}
+    for p in tr.get("projects", []):
+        proj[p["id"]] = p["name"]
+    projects = [{"id": p["id"], "name": p["name"], "deletedAt": p.get("deletedAt")}
+                for p in tr.get("projects", [])]
+    tasks = [{
+        "id": t["id"],
+        "title": t["title"],
+        "project": proj.get(t["projectId"], ""),
+        "status": t.get("status"),
+        "due": t.get("due") or "",
+        "deletedAt": t.get("deletedAt"),
+    } for t in tr.get("tasks", [])]
+    return {"projects": projects, "tasks": tasks,
+            "count": len(projects) + len(tasks)}
+
+
+def call_restore_task(args):
+    api("POST", "/trash/task/" + args["id"])
+    return {"ok": True}
+
+
+def call_delete_project(args):
+    api("DELETE", "/projects/" + args["id"])
+    return {"ok": True, "movedTo": "trash"}
+
+
+def call_restore_project(args):
+    api("POST", "/trash/project/" + args["id"])
     return {"ok": True}
 
 
@@ -309,6 +377,10 @@ TOOL_IMPL = {
     "create_task": call_create_task,
     "update_task": call_update_task,
     "delete_task": call_delete_task,
+    "list_trash": call_list_trash,
+    "restore_task": call_restore_task,
+    "delete_project": call_delete_project,
+    "restore_project": call_restore_project,
     "create_project": call_create_project,
     "update_project": call_update_project,
     "get_settings": call_get_settings,
