@@ -90,8 +90,9 @@ input,textarea,select{font:inherit;color:inherit}
 .spacer{flex:1}
 .btn{height:32px;padding:0 13px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--card);color:var(--text-2);transition:.12s}
 .btn:hover{border-color:var(--border-2);color:var(--text)}
-.btn.primary{background:var(--text);border-color:var(--text);color:var(--on-strong)}
-.btn.primary:hover{opacity:.88;color:var(--on-strong)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{opacity:.88;color:#fff}
+.btn.primary:disabled{opacity:.55;cursor:default}
 .btn.danger{color:var(--danger);border-color:var(--danger-line)}
 .btn.danger:hover{background:var(--danger-soft);border-color:var(--danger)}
 
@@ -102,7 +103,7 @@ input,textarea,select{font:inherit;color:inherit}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:4px 11px;font-size:13px;color:var(--text-2);transition:.12s}
 .chip:hover{border-color:var(--border-2);color:var(--text)}
-.chip.active{background:var(--text);border-color:var(--text);color:var(--on-strong)}
+.chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .range{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-3)}
 .range input{height:30px;border:1px solid var(--border);border-radius:8px;padding:0 8px;background:var(--card);font-size:12px;color:var(--text-2)}
 .stat{margin-left:auto;font-size:12px;color:var(--text-3);white-space:nowrap}
@@ -263,7 +264,7 @@ main{flex:1;display:flex;min-height:0}
 .pk-day:hover{background:var(--hover)}
 .pk-day.out{color:var(--text-3)}
 .pk-day.td{box-shadow:inset 0 0 0 1px var(--border-2)}
-.pk-day.sel{background:var(--text);color:var(--on-strong);font-weight:500}
+.pk-day.sel{background:var(--accent);color:#fff;font-weight:500}
 .pk-foot{display:flex;gap:6px;margin-top:7px;padding-top:7px;border-top:1px solid var(--border)}
 .pk-foot button{flex:1;height:26px;border:1px solid var(--border);border-radius:7px;font-size:12px;color:var(--text-2);background:var(--card);transition:.12s}
 .pk-foot button:hover{border-color:var(--border-2);color:var(--text)}
@@ -276,7 +277,7 @@ main{flex:1;display:flex;min-height:0}
 .pk-col::-webkit-scrollbar{width:0;height:0}
 .pk-item{display:block;width:100%;height:26px;border-radius:6px;font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .pk-item:hover{background:var(--hover);color:var(--text)}
-.pk-item.on{background:var(--text);color:var(--on-strong)}
+.pk-item.on{background:var(--accent);color:#fff}
 
 /* ---------- 已完成列的分组折叠 ---------- */
 .done-sec{
@@ -371,7 +372,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 .cal-cell.out{background:var(--sunken)}
 .cal-cell.out .cal-date{color:var(--text-3)}
 .cal-date{font-size:11.5px;color:var(--text-2);height:20px;display:flex;align-items:center;flex:0 0 auto}
-.cal-cell.today .cal-date{color:var(--on-strong);background:var(--text);width:20px;height:20px;border-radius:99px;justify-content:center;font-weight:500;font-size:11px}
+.cal-cell.today .cal-date{color:#fff;background:var(--accent);width:20px;height:20px;border-radius:99px;justify-content:center;font-weight:500;font-size:11px}
 .cal-items{display:flex;flex-direction:column;gap:2px;overflow:hidden;min-height:0}
 .cal-chip{display:flex;align-items:center;gap:4px;padding:1px 5px;border-radius:4px;background:var(--cbg,#fff);border-left:2px solid var(--cc,#CFCEC6);font-size:11px;line-height:1.5;overflow:hidden;cursor:pointer;flex:0 0 auto}
 .cal-chip:hover{filter:brightness(.97)}
