@@ -18,6 +18,31 @@
 
 命令名 `gokancal`，数据库默认 `gokancal.db`。当前版本 **1.0.1**。
 
+## 界面
+
+### 看板
+
+![看板视图](docs/screenshots/board-light.png)
+
+四列状态，拖拽换列即改状态。卡片左侧色条是优先级（红/黄/蓝），底色按截止时间自动分档——
+**逾期红、24 小时内橙、3 天内黄、其余白**，扫一眼就知道今天该先干哪个。已完成列按
+「今天 / 昨天 / 更早」自动分组，用得再久也不会越堆越长。
+
+### 日历
+
+![日历视图](docs/screenshots/calendar-light.png)
+
+同一个任务的另一面：按截止日期铺到月历上，颜色沿用紧急度规则，今天单独打点。
+**循环任务会投影到未来的每一次**（图中「每周例会纪要」出现在每个周五，带循环标记），
+不用等它生成就能看到后续安排。右上角会提示本月有几个循环投影、几个无截止日未显示。
+
+### 深色主题
+
+![深色主题](docs/screenshots/board-dark.png)
+
+浅色 / 深色 / 跟随系统三档，底部状态栏一键切换。配色全部走 CSS 变量，
+键盘、折叠、拖拽这些交互在暗色下行为一致。
+
 ## 功能
 
 **看板视图**
@@ -76,6 +101,7 @@ AGENTS.md              给 AI Agent / 协作者的硬约束与评审清单
 CHANGELOG.md           版本更新记录
 LICENSE                MIT 许可证
 mcp/                   MCP 桥接（把 HTTP API 暴露成 agent 可调用的工具）
+docs/screenshots/      README 用的界面截图（不参与构建）
 dist/                  构建产物
 res/                   应用图标：gokancal.svg 源文件、gokancal.ico、各档 PNG
 kanban-prototype.html  早期设计原型，仅存档，不参与构建
