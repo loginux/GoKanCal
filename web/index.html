@@ -297,7 +297,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 .done-day{padding:3px 2px 0;font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums;flex:0 0 auto}
 
 /* ---------- 归档视图 ---------- */
-.archive{flex:1;display:none;flex-direction:column;min-width:0;padding:16px 18px 14px}
+.archive,.trash{flex:1;display:none;flex-direction:column;min-width:0;padding:16px 18px 14px}
 .arc-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 auto 10px;width:100%;max-width:840px}
 .arc-search{width:240px;height:32px;border:1px solid var(--border);border-radius:8px;padding:0 10px;background:var(--card);font-size:13px;outline:none;transition:.12s}
 .arc-search:focus{border-color:var(--border-2)}
@@ -316,6 +316,21 @@ button.done-sec:hover .car{color:var(--text-2)}
 .arc-row:hover .arc-op{opacity:1}
 .arc-op:hover{background:var(--sunken);color:var(--text)}
 .arc-empty{margin-top:56px;text-align:center;font-size:12.5px;color:var(--text-3);line-height:2}
+
+/* 回收站 */
+.trash-hint{font-size:12px;color:var(--text-3)}
+.trash-group{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:1;background:var(--bg);padding:10px 2px 4px;font-size:11px;color:var(--text-3)}
+.trash-group .ln{flex:1;height:1px;background:var(--border)}
+.trash-row .arc-title{color:var(--text)}
+.trash-op{flex:0 0 auto;height:24px;padding:0 9px;border-radius:6px;font-size:12px;color:var(--text-3);border:1px solid transparent;transition:.12s}
+.trash-op:hover{background:var(--sunken);color:var(--text);border-color:var(--border)}
+.trash-op.del:hover{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-line)}
+
+/* 侧栏项目上的删除按钮：hover 才出现，避免误点 */
+.proj-del{flex:0 0 auto;width:16px;height:16px;border-radius:5px;font-size:11px;line-height:16px;
+  text-align:center;color:var(--text-3);opacity:0;transition:.12s}
+.proj:hover .proj-del{opacity:.55}
+.proj .proj-del:hover{opacity:1;background:var(--danger-soft);color:var(--danger)}
 .arc-hint{font-size:12px;color:var(--text-3)}
 .arc-hint b{font-weight:500;color:var(--text-2)}
 .linkbtn{font-size:12px;color:var(--text-2);padding:2px 6px;border-radius:6px}
@@ -338,6 +353,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 .set-ctl-col{flex-direction:column;align-items:flex-start;gap:8px}
 .set-ctl-col span{display:flex;align-items:center;gap:7px}
 .set-btn{height:30px;padding:0 12px;font-size:12.5px}
+.set-note{font-size:12px;color:var(--text-3);margin-right:auto}
 
 .card .rep{color:var(--text-3);font-size:10.5px;margin-right:3px}
 .cal-chip .rep{color:var(--text-3);font-size:10px;flex:0 0 auto}
@@ -438,6 +454,7 @@ button.done-sec:hover .car{color:var(--text-2)}
     <button data-view="board" class="on">看板</button>
     <button data-view="calendar">日历</button>
     <button data-view="archive">归档</button>
+    <button data-view="trash" id="btnTrashView">回收站</button>
   </div>
   <input id="search" class="search" placeholder="搜索任务…">
   <span class="spacer"></span>
@@ -512,6 +529,15 @@ button.done-sec:hover .car{color:var(--text-2)}
       <span class="arc-stat" id="arcStat"></span>
     </div>
     <div class="arc-list" id="arcList"></div>
+  </section>
+
+  <section class="trash" id="trash">
+    <div class="arc-bar">
+      <span class="trash-hint">删掉的任务和项目会先放这里，可随时恢复；「彻底删除」后不可找回。</span>
+      <span class="arc-stat" id="trashStat"></span>
+      <button class="btn danger set-btn" id="btnEmptyTrash">清空回收站</button>
+    </div>
+    <div class="arc-list" id="trashList"></div>
   </section>
 </main>
 
@@ -693,6 +719,13 @@ button.done-sec:hover .car{color:var(--text-2)}
           <input type="file" id="impFile" accept=".db,.sqlite,.sqlite3" hidden>
         </div>
       </div>
+      <div class="set-row">
+        <div class="set-label">回收站<em>删除的东西先放这里</em></div>
+        <div class="set-ctl">
+          <span class="set-note" id="setTrashNote">—</span>
+          <button class="btn danger set-btn" id="setEmptyTrash">清空回收站</button>
+        </div>
+      </div>
     </div>
     <div class="modal-foot">
       <span class="grow"></span>
@@ -722,7 +755,10 @@ button.done-sec:hover .car{color:var(--text-2)}
   let TODAY = iso(new Date());
   const H = 3600 * 1000;
 
-  let db = { projects:[], tasks:[], seq:0, archiveDays:30, warnHours:24, warnDays:3, defaultView:'board' };
+  // 首屏渲染发生在拿到数据之前，形状必须和 applySnapshot 完全一致，
+  // 否则 renderStatus 之类访问 db.trash.* 会抛错，把 boot 流程整个打断
+  let db = { projects:[], tasks:[], seq:0, archiveDays:30, warnHours:24, warnDays:3,
+             defaultView:'board', trash:{projects:[], tasks:[]} };
   const view = { projectId:'all', time:'all', from:'', to:'', q:'', arc:'' };
   let mode = 'board';
   const cal = { y: new Date().getFullYear(), m: new Date().getMonth() };
@@ -768,7 +804,12 @@ button.done-sec:hover .car{color:var(--text-2)}
       archiveDays: typeof st.archiveDays === 'number' ? st.archiveDays : 30,
       warnHours: typeof st.warnHours === 'number' ? st.warnHours : 24,
       warnDays: typeof st.warnDays === 'number' ? st.warnDays : 3,
-      defaultView: st.defaultView === 'calendar' ? 'calendar' : 'board'
+      defaultView: st.defaultView === 'calendar' ? 'calendar' : 'board',
+      // 回收站：软删除的任务与项目，可恢复
+      trash: {
+        projects: (st.trash && Array.isArray(st.trash.projects)) ? st.trash.projects : [],
+        tasks: (st.trash && Array.isArray(st.trash.tasks)) ? st.trash.tasks : []
+      }
     };
   }
 
@@ -958,7 +999,10 @@ button.done-sec:hover .car{color:var(--text-2)}
 
   /* ---------- 渲染 ---------- */
 
-  const projectOf = id => db.projects.find(p => p.id === id) || {name:'未分类', color:'#B4B2A9'};
+  // 项目名查找：回收站里的任务可能挂着一个已被删的项目，也要能显示名字
+  const projectOf = id => db.projects.find(p => p.id === id)
+    || db.trash.projects.find(p => p.id === id)
+    || {name:'未分类', color:'#B4B2A9'};
 
   function cardHTML(t){
     const p = projectOf(t.projectId);
@@ -1056,10 +1100,13 @@ button.done-sec:hover .car{color:var(--text-2)}
     const all = {id:'all', name:'全部项目', color:'#8A8A83'};
     $('#projects').innerHTML = [all].concat(db.projects).map(p => {
       const open = db.tasks.filter(t => t.status !== 'done' && (p.id === 'all' || t.projectId === p.id)).length;
+      const del = p.id === 'all' ? ''
+        : `<span class="proj-del" data-del="${p.id}" title="删除项目" role="button">✕</span>`;
       return `<button class="proj${view.projectId === p.id ? ' active' : ''}" data-proj="${p.id}">
         <span class="proj-dot" style="background:${cssColor(p.color)}"></span>
         <span class="proj-name">${esc(p.name)}</span>
         <span class="proj-count">${open}</span>
+        ${del}
       </button>`;
     }).join('');
   }
@@ -1281,10 +1328,80 @@ button.done-sec:hover .car{color:var(--text-2)}
     renderArchive();
   });
 
+  /* ---------- 回收站 ---------- */
+
+  function renderTrash(){
+    const tp = db.trash.projects, tt = db.trash.tasks;
+    let html = '';
+
+    if(tp.length){
+      html += `<div class="trash-group">项目<span class="n">· ${tp.length}</span><span class="ln"></span></div>`;
+      tp.forEach(p => {
+        html += `<div class="arc-row trash-row">
+          <span class="arc-title">${esc(p.name)}</span>
+          <span class="arc-date">删除于 ${fmtDate(p.deletedAt, true) || '—'}</span>
+          <button class="trash-op" data-restore="project" data-id="${p.id}">恢复</button>
+          <button class="trash-op del" data-purge="project" data-id="${p.id}">彻底删除</button>
+        </div>`;
+      });
+    }
+
+    if(tt.length){
+      html += `<div class="trash-group">任务<span class="n">· ${tt.length}</span><span class="ln"></span></div>`;
+      tt.forEach(t => {
+        const p = projectOf(t.projectId);
+        html += `<div class="arc-row trash-row">
+          <span class="arc-title">${esc(t.title)}</span>
+          <span class="tag"><i style="background:${cssColor(p.color)}"></i><span>${esc(p.name)}</span></span>
+          <span class="arc-date">删除于 ${fmtDate(t.deletedAt, true) || '—'}</span>
+          <button class="trash-op" data-restore="task" data-id="${t.id}">恢复</button>
+          <button class="trash-op del" data-purge="task" data-id="${t.id}">彻底删除</button>
+        </div>`;
+      });
+    }
+
+    if(!html){
+      html = '<div class="arc-empty">回收站是空的。<br>删除的任务和项目会先放这里，误删了能恢复。</div>';
+    }
+    $('#trashList').innerHTML = html;
+
+    const n = tp.length + tt.length;
+    $('#trashStat').textContent = n ? '共 ' + n + ' 项' : '';
+    $('#btnEmptyTrash').style.display = n ? '' : 'none';
+    $('#btnTrashView').textContent = n ? '回收站 ' + n : '回收站';
+  }
+
+  $('#trashList').addEventListener('click', e => {
+    const op = e.target.closest('[data-restore],[data-purge]');
+    if(!op) return;
+    const kind = op.dataset.restore || op.dataset.purge;
+    const id = op.dataset.id;
+    if(op.dataset.restore){
+      push('POST', '/api/trash/' + kind + '/' + id);
+      return;
+    }
+    const what = kind === 'project' ? '项目（连同它下面的任务）' : '任务';
+    if(!confirm('彻底删除这个' + what + '？\n不可恢复。')) return;
+    push('DELETE', '/api/trash/' + kind + '/' + id);
+  });
+
+  // 清空回收站：回收站视图与设置面板都调这里
+  async function emptyTrash(){
+    const n = db.trash.projects.length + db.trash.tasks.length;
+    if(!n){ toast('回收站已经是空的'); return; }
+    if(!confirm('清空回收站？\n共 ' + n + ' 项会被永久删除，不可恢复。')) return;
+    await push('DELETE', '/api/trash');
+  }
+
+  $('#btnEmptyTrash').addEventListener('click', emptyTrash);
+
   function render(){
+    // 当前筛选的项目被删掉后，回到"全部项目"，否则会停留在空白看板
+    if(view.projectId !== 'all' && !db.projects.some(p => p.id === view.projectId)) view.projectId = 'all';
     renderSidebar();
     if(mode === 'calendar') renderCalendar();
     else if(mode === 'archive') renderArchive();
+    else if(mode === 'trash') renderTrash();
     else renderBoard();
     $('#lgH24').textContent = db.warnHours + 'h 内';
     $('#lgD3').textContent = db.warnDays + ' 天内';
@@ -1296,6 +1413,7 @@ button.done-sec:hover .car{color:var(--text-2)}
   function refresh(){
     if(mode === 'calendar') renderCalendar();
     else if(mode === 'archive') renderArchive();
+    else if(mode === 'trash') renderTrash();
     else renderBoard();
   }
 
@@ -1315,6 +1433,20 @@ button.done-sec:hover .car{color:var(--text-2)}
   $('#search').addEventListener('input', e => { view.q = e.target.value.trim(); refresh(); });
 
   $('#projects').addEventListener('click', e => {
+    // 删除按钮先判，避免点删除顺带把项目切过去
+    const del = e.target.closest('[data-del]');
+    if(del){
+      const id = del.dataset.del;
+      const p = db.projects.find(x => x.id === id);
+      if(!p) return;
+      const n = db.tasks.filter(t => t.projectId === id).length;
+      const msg = n
+        ? '删除项目「' + p.name + '」？\n它下面的 ' + n + ' 个任务会一起放进回收站，之后可以恢复。'
+        : '删除项目「' + p.name + '」？\n可以在「回收站」里恢复。';
+      if(!confirm(msg)) return;
+      push('DELETE', '/api/projects/' + id);
+      return;
+    }
     const b = e.target.closest('.proj');
     if(!b) return;
     view.projectId = b.dataset.proj;
@@ -1343,7 +1475,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 
   /* ---------- 视图切换 ---------- */
 
-  const VIEWS = ['board', 'calendar', 'archive'];
+  const VIEWS = ['board', 'calendar', 'archive', 'trash'];
 
   // 视图写进 URL hash：刷新、前进后退、分享链接都能回到原处
   function rememberView(v){
@@ -1361,8 +1493,9 @@ button.done-sec:hover .car{color:var(--text-2)}
     $('#board').style.display = v === 'board' ? 'flex' : 'none';
     $('#calendar').style.display = v === 'calendar' ? 'flex' : 'none';
     $('#archive').style.display = v === 'archive' ? 'flex' : 'none';
-    $('.filters').style.display = (v === 'calendar' || v === 'archive') ? 'none' : 'flex';
-    $('#search').style.display = v === 'archive' ? 'none' : '';
+    $('#trash').style.display = v === 'trash' ? 'flex' : 'none';
+    $('.filters').style.display = (v === 'calendar' || v === 'archive' || v === 'trash') ? 'none' : 'flex';
+    $('#search').style.display = (v === 'archive' || v === 'trash') ? 'none' : '';
     $('#range').style.display = (v === 'board' && view.time === 'custom') ? 'flex' : 'none';
     closeDayPop();
     render();
@@ -1882,6 +2015,9 @@ button.done-sec:hover .car{color:var(--text-2)}
     $('#setWarnHours').value = db.warnHours || 24;
     $('#setWarnDays').value = db.warnDays || 3;
     $$('#setView button').forEach(b => b.classList.toggle('on', b.dataset.setView === db.defaultView));
+    const tn = db.trash.projects.length + db.trash.tasks.length;
+    $('#setTrashNote').textContent = tn ? tn + ' 项待清理' : '空';
+    $('#setEmptyTrash').style.display = tn ? '' : 'none';
   }
 
   function openSettings(){
@@ -1914,6 +2050,7 @@ button.done-sec:hover .car{color:var(--text-2)}
   });
   $('#setClose').addEventListener('click', closeSettings);
   $('#setDone').addEventListener('click', closeSettings);
+  $('#setEmptyTrash').addEventListener('click', emptyTrash);
 
   function download(url){
     const a = document.createElement('a');
@@ -2018,7 +2155,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 
   $('#btnDelete').addEventListener('click', async () => {
     if(!draft || isNew) return;
-    if(!confirm('删除这个任务？')) return;
+    if(!confirm('把「' + draft.title + '」放进回收站？\n之后可以在「回收站」里恢复。')) return;
     const ok = await push('DELETE', '/api/tasks/' + draft.id);
     if(ok) closeModal();
   });
@@ -2026,7 +2163,7 @@ button.done-sec:hover .car{color:var(--text-2)}
   $('#btnSeries').addEventListener('click', async () => {
     if(!draft || isNew || !draft.seriesId) return;
     const n = db.tasks.filter(x => x.seriesId === draft.seriesId).length;
-    if(!confirm('删除这一串循环的全部 ' + n + ' 条记录？\n含已完成的历次，删了无法恢复。')) return;
+    if(!confirm('删除这一串循环的全部 ' + n + ' 条记录？\n会一起放进回收站，可恢复。')) return;
     const ok = await push('DELETE', '/api/series/' + encodeURIComponent(draft.seriesId));
     if(ok) closeModal();
   });
@@ -2126,6 +2263,9 @@ button.done-sec:hover .car{color:var(--text-2)}
     const arc = archivedCount();
     $('#sbCount').textContent = db.projects.length + ' 个项目 · ' + db.tasks.length + ' 个任务'
       + (arc ? ' · 归档 ' + arc : '');
+    // 视图按钮上的回收站计数，任何视图下都要准
+    const tn = db.trash.projects.length + db.trash.tasks.length;
+    $('#btnTrashView').textContent = tn ? '回收站 ' + tn : '回收站';
   }
   // 已运行时长：<1 小时显示分钟，<48 小时显示小时，再往上显示天
   let uptimeSec = 0;

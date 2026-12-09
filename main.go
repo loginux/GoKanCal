@@ -159,6 +159,14 @@ func (s *Store) api(w http.ResponseWriter, r *http.Request) {
 		snap, err := s.UpdateProject(parts[1], strings.TrimSpace(body.Name), body.Color)
 		reply(w, snap, err)
 
+	case len(parts) == 2 && parts[0] == "projects" && r.Method == http.MethodDelete:
+		// 软删：项目连同它的任务一起进回收站
+		snap, err := s.DeleteProject(parts[1])
+		reply(w, snap, err)
+
+	case len(parts) >= 1 && parts[0] == "trash":
+		s.handleTrash(w, r, parts)
+
 	case len(parts) == 1 && parts[0] == "settings" && r.Method == http.MethodPut:
 		var body Settings
 		if !readJSON(w, r, &body) {
@@ -208,6 +216,53 @@ func (s *Store) api(w http.ResponseWriter, r *http.Request) {
 var apiPaths = map[string]bool{
 	"state": true, "version": true, "export": true, "backup": true,
 	"restore": true, "projects": true, "tasks": true, "settings": true, "series": true,
+	"trash": true,
+}
+
+// handleTrash 回收站操作：
+//
+//	POST   /api/trash/task/{id}     恢复任务
+//	POST   /api/trash/project/{id}  恢复项目（连带恢复它下面被一起删的任务）
+//	DELETE /api/trash/task/{id}     彻底删除任务
+//	DELETE /api/trash/project/{id}  彻底删除项目及其任务
+//	DELETE /api/trash               清空回收站
+func (s *Store) handleTrash(w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) == 1 {
+		if r.Method != http.MethodDelete {
+			writeErr(w, http.StatusMethodNotAllowed, "不支持的方法")
+			return
+		}
+		snap, err := s.EmptyTrash()
+		reply(w, snap, err)
+		return
+	}
+	if len(parts) != 3 {
+		writeErr(w, http.StatusNotFound, "接口不存在")
+		return
+	}
+
+	kind, id := parts[1], parts[2]
+	var (
+		snap Snapshot
+		err  error
+	)
+	switch {
+	case kind == "task" && r.Method == http.MethodPost:
+		snap, err = s.RestoreTask(id)
+	case kind == "project" && r.Method == http.MethodPost:
+		snap, err = s.RestoreProject(id)
+	case kind == "task" && r.Method == http.MethodDelete:
+		snap, err = s.PurgeTask(id)
+	case kind == "project" && r.Method == http.MethodDelete:
+		snap, err = s.PurgeProject(id)
+	case kind == "task" || kind == "project":
+		writeErr(w, http.StatusMethodNotAllowed, "不支持的方法")
+		return
+	default:
+		writeErr(w, http.StatusNotFound, "接口不存在")
+		return
+	}
+	reply(w, snap, err)
 }
 
 func reply(w http.ResponseWriter, snap Snapshot, err error) {
@@ -294,6 +349,8 @@ func (s *Store) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stamp := time.Now().Format("20060102-1504")
+	// 导出的是"活数据"：回收站里的东西不该混进来（整库备份走 /api/backup）
+	snap.Trash = nil
 
 	if strings.ToLower(r.URL.Query().Get("format")) != "csv" {
 		body, err := json.MarshalIndent(snap.State, "", "  ")

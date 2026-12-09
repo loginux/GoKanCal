@@ -51,11 +51,15 @@ CSS 变量 `--todo`、`tok` 之类业务枚举除外，那些不是项目名）�
 ### 4.1 表结构（`store.go` 的 `schemaStmts`）
 
 ```
-meta(k, v)                                        -- 只有一行有效键：seq
-projects(id, name, color, created_at)
+meta(k, v)                                        -- seq / 配置 / series_backfill / sanitize_ver / views_ver
+projects(id, name, color, created_at, deleted_at)
 tasks(id, project_id, title, descr, status, priority,
-      due, due_time, repeat_rule, created_at, done_at, rolled)
-索引：idx_tasks_project(project_id)、idx_tasks_due(due)、idx_tasks_status(status)
+      due, due_time, repeat_rule, series_id, created_at, done_at, rolled, deleted_at)
+索引：idx_tasks_project(project_id)、idx_tasks_due(due)、idx_tasks_status(status)、idx_tasks_series(series_id)
+
+视图（读出口，见 §4.4）：
+projects_live = projects WHERE deleted_at = ''
+tasks_live    = tasks    WHERE deleted_at = ''
 ```
 
 ### 4.2 不变量（改代码时必须仍然成立）
@@ -80,6 +84,26 @@ tasks(id, project_id, title, descr, status, priority,
 - **`weekdays` 多于一个时忽略 `every`**，按周内轮转。
 - 完成 → 原卡留在 `done` 并 `rolled = 1`，同时在 `todo` 新建一张；两步在**同一个事务**里。
 
+### 4.4 软删除与回收站（1.1.0）
+
+- **删除是软删**：`DeleteTask` / `DeleteSeries` / `DeleteProject` 只把 `deleted_at` 写成当天，
+  行仍在库里。只有 `PurgeTask` / `PurgeProject` / `EmptyTrash` 才是真 `DELETE`。
+- **读活数据一律走 `projects_live` / `tasks_live` 视图，禁止写裸表名做活数据查询。**
+  这是硬约束：漏加过滤条件会造出"看板看不见、归档也没有"的幽灵数据。视图把过滤条件收敛到一处，
+  且若把写语句误指到视图，SQLite 会直接报错（视图不可写），比静默出错好得多。
+- 视图带 `rowid AS _rid` 别名：视图本身没有 rowid，卡片顺序要靠 `ORDER BY _rid` 保持插入序
+  （按 `id` 字典序排会让 `t99` 跑到 `t100` 后面）。
+- 视图定义改动时把 `viewVer` 常量 +1，启动会 `DROP`+重建一次；版本一致则不碰 `sqlite_master`
+  （避免每次启动写库）。
+- **级联关系靠 `project_id` 推断**，没有额外字段：删项目时把项目与其下任务打上同一个
+  `deleted_at`；恢复项目时按 `project_id` 把任务一起恢复。所以任务必须保留原 `project_id`。
+- `RestoreTask` 若发现所属项目也在回收站，会**连项目一起恢复**——否则会出现"侧栏没有该项目、
+  但在全部项目下能看见"的孤儿任务。
+- 回收站里的任务**不可编辑**：`loadTask` 走 `tasks_live`，编辑已删任务返回 404。
+- `projectExists` 走 `projects_live`，所以往已删项目里建任务会被拒。
+- 清空回收站**不做 `VACUUM`**：整库重写在 TF 卡上是笔不必要的写，空间会被后续写入复用。
+- 回收站**没有自动过期清理**，只能手动清空——宁可让用户明确知道删了什么，也不在背后悄悄丢数据。
+
 ## 5. HTTP 契约
 
 | 方法 | 路径 | 请求体 | 响应 |
@@ -96,6 +120,17 @@ tasks(id, project_id, title, descr, status, priority,
 | GET | `/api/backup` | — | SQLite 文件下载（`VACUUM INTO` 快照） |
 | POST | `/api/restore` | 原始 `.db` 二进制 | `Snapshot`；校验失败 400，旧库不动 |
 | PUT | `/api/settings` | `{archiveDays?, warnHours?, warnDays?, defaultView?}`，指针字段语义：不传 = 不改 | `Snapshot` |
+| DELETE | `/api/tasks/{id}` | — | `Snapshot`（**软删除**：进回收站） |
+| DELETE | `/api/series/{id}` | — | `Snapshot`（软删除整串，只标记活着的） |
+| DELETE | `/api/projects/{id}` | — | `Snapshot`（软删除项目，**级联**标记它下面的任务） |
+| POST | `/api/trash/task/{id}` | — | `Snapshot`（从回收站恢复；项目若也被删则一并恢复） |
+| POST | `/api/trash/project/{id}` | — | `Snapshot`（恢复项目并连带它下面被删的任务） |
+| DELETE | `/api/trash/task/{id}` | — | `Snapshot`（彻底删除，不可恢复） |
+| DELETE | `/api/trash/project/{id}` | — | `Snapshot`（彻底删除项目及其任务） |
+| DELETE | `/api/trash` | — | `Snapshot`（清空回收站） |
+
+- **`Snapshot` 在 `State` 之外恒带 `trash` 字段**（`{projects, tasks}`，含 `deletedAt` 日期），
+  前端据此渲染回收站视图与计数。导出接口会把 `trash` 置空——导出的永远是"活数据"。
 
 - **错误统一**：`{"error": "中文说明"}`，400 参数问题 / 404 记录不存在 / 405 方法不支持 / 415 非 JSON。
 - **写接口的入参校验**（2026-12 审计后补上，别再删）：

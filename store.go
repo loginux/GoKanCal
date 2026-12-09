@@ -21,9 +21,10 @@ const maxRestoreBytes = 100 << 20
 
 // Project 项目
 type Project struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Color     string `json:"color"`
+	DeletedAt string `json:"deletedAt,omitempty"` // 非空 = 在回收站里
 }
 
 // Repeat 循环规则
@@ -49,6 +50,13 @@ type Task struct {
 	CreatedAt string `json:"createdAt"`
 	DoneAt    string `json:"doneAt,omitempty"`
 	Rolled    bool   `json:"rolled,omitempty"`
+	DeletedAt string `json:"deletedAt,omitempty"` // 非空 = 在回收站里
+}
+
+// Trash 回收站：软删除的数据，可恢复，也可清空彻底删除
+type Trash struct {
+	Projects []Project `json:"projects"`
+	Tasks    []Task    `json:"tasks"`
 }
 
 // State 全量数据
@@ -60,6 +68,7 @@ type State struct {
 	WarnHours   int       `json:"warnHours"`   // 截止前多少小时内标"临近"
 	WarnDays    int       `json:"warnDays"`    // 截止前多少天内标"注意"
 	DefaultView string    `json:"defaultView"` // 打开时默认视图：board | calendar
+	Trash       *Trash    `json:"trash,omitempty"`
 }
 
 // Settings 可局部更新的配置：字段为 nil 表示不改
@@ -106,7 +115,8 @@ var schemaStmts = []string{
 		id         TEXT PRIMARY KEY,
 		name       TEXT NOT NULL,
 		color      TEXT NOT NULL DEFAULT '#8A8A83',
-		created_at TEXT NOT NULL DEFAULT ''
+		created_at TEXT NOT NULL DEFAULT '',
+		deleted_at TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS tasks (
 		id          TEXT PRIMARY KEY,
@@ -121,7 +131,8 @@ var schemaStmts = []string{
 		series_id   TEXT NOT NULL DEFAULT '',
 		created_at  TEXT NOT NULL DEFAULT '',
 		done_at     TEXT NOT NULL DEFAULT '',
-		rolled      INTEGER NOT NULL DEFAULT 0
+		rolled      INTEGER NOT NULL DEFAULT 0,
+		deleted_at  TEXT NOT NULL DEFAULT ''
 	)`,
 	`INSERT OR IGNORE INTO meta(k, v) VALUES ('seq', '100')`,
 	`INSERT OR IGNORE INTO meta(k, v) VALUES ('archive_days', '30')`,
@@ -135,7 +146,29 @@ var schemaStmts = []string{
 // 老库没这列，索引语句直接跑会报 no such column，所以顺序不能颠倒。
 var alterStmts = []string{
 	`ALTER TABLE tasks ADD COLUMN series_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE tasks ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE projects ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ''`,
 }
+
+// viewStmts 读出口：所有"活数据"的查询都走这两个视图，而不是裸表。
+//
+// 软删除最大的风险是漏加过滤条件，导致看板里看不见、归档里也没有的"幽灵任务"。
+// 用视图把过滤条件收敛到一处：读走 *_live，写走裸表。若误把写语句指到视图，
+// SQLite 会直接报错（视图不可写），比静默出错好得多。
+//
+// 视图没有 rowid，所以把裸表的 rowid 以 _rid 别名带出来，供 ORDER BY 保持插入顺序
+// （卡片顺序要稳定，不能按 id 字典序排——t99 会排到 t100 后面）。
+// 注意：必须排在 alterStmts 之后执行，否则旧库还没有 deleted_at 列。
+var viewStmts = []string{
+	`CREATE VIEW projects_live AS
+		SELECT rowid AS _rid, * FROM projects WHERE deleted_at = ''`,
+	`CREATE VIEW tasks_live AS
+		SELECT rowid AS _rid, * FROM tasks WHERE deleted_at = ''`,
+}
+
+// viewVer 视图定义版本。改了 viewStmts 就 +1，启动时会重建视图；
+// 版本一致则不碰 sqlite_master（避免每次启动都写库）。
+const viewVer = "1"
 
 // indexStmts 索引放在补列之后建，避免老库缺列时整个启动失败
 var indexStmts = []string{
@@ -197,6 +230,23 @@ func (s *Store) migrate() error {
 	// 老库补列：ALTER 在列已存在时会报错，忽略即可
 	for _, col := range alterStmts {
 		s.db.Exec(col)
+	}
+	// 视图依赖 deleted_at，必须在上面的补列之后建；
+	// 用 meta.views_ver 做版本控制，只有视图定义变了才重建（避免每次启动写库）
+	var vv string
+	needBuild := s.db.QueryRow(`SELECT v FROM meta WHERE k = 'views_ver'`).Scan(&vv) != nil || vv != viewVer
+	if needBuild {
+		s.db.Exec(`DROP VIEW IF EXISTS tasks_live`)
+		s.db.Exec(`DROP VIEW IF EXISTS projects_live`)
+		for _, stmt := range viewStmts {
+			if _, err := s.db.Exec(stmt); err != nil {
+				return fmt.Errorf("建视图失败: %w", err)
+			}
+		}
+		if _, err := s.db.Exec(`INSERT INTO meta(k, v) VALUES('views_ver', ?)
+			ON CONFLICT(k) DO UPDATE SET v = excluded.v`, viewVer); err != nil {
+			return fmt.Errorf("记录视图版本失败: %w", err)
+		}
 	}
 	for _, stmt := range indexStmts {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -452,6 +502,10 @@ type querier interface {
 	QueryRow(string, ...interface{}) *sql.Row
 }
 
+// taskCols 列顺序与 scanTasks 一一对应，改一处必须改两处
+const taskCols = `id, project_id, title, descr, status, priority, due, due_time,
+	repeat_rule, series_id, created_at, done_at, rolled, deleted_at`
+
 func scanTasks(rows *sql.Rows) ([]Task, error) {
 	defer rows.Close()
 	out := []Task{}
@@ -460,7 +514,8 @@ func scanTasks(rows *sql.Rows) ([]Task, error) {
 		var rule string
 		var rolled int
 		if err := rows.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Desc, &t.Status, &t.Priority,
-			&t.Due, &t.DueTime, &rule, &t.SeriesID, &t.CreatedAt, &t.DoneAt, &rolled); err != nil {
+			&t.Due, &t.DueTime, &rule, &t.SeriesID, &t.CreatedAt, &t.DoneAt, &rolled,
+			&t.DeletedAt); err != nil {
 			return nil, err
 		}
 		if rule != "" {
@@ -473,33 +528,58 @@ func scanTasks(rows *sql.Rows) ([]Task, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) readState(q querier) (State, error) {
-	st := State{Projects: []Project{}, Tasks: []Task{}}
+// scanProjects 列顺序：id, name, color, deleted_at
+func scanProjects(rows *sql.Rows) ([]Project, error) {
+	defer rows.Close()
+	out := []Project{}
+	for rows.Next() {
+		var p Project
+		if err := rows.Scan(&p.ID, &p.Name, &p.Color, &p.DeletedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
 
-	rows, err := q.Query(`SELECT id, name, color FROM projects ORDER BY rowid`)
+func (s *Store) readState(q querier) (State, error) {
+	st := State{Projects: []Project{}, Tasks: []Task{}, Trash: &Trash{}}
+
+	// 活数据一律走 *_live 视图（见 viewStmts 的说明）
+	rows, err := q.Query(`SELECT id, name, color, deleted_at FROM projects_live ORDER BY _rid`)
 	if err != nil {
 		return st, err
 	}
-	for rows.Next() {
-		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Color); err != nil {
-			rows.Close()
-			return st, err
-		}
-		st.Projects = append(st.Projects, p)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	st.Projects, err = scanProjects(rows)
+	if err != nil {
 		return st, err
 	}
 
-	trows, err := q.Query(`SELECT id, project_id, title, descr, status, priority, due, due_time,
-		repeat_rule, series_id, created_at, done_at, rolled FROM tasks ORDER BY rowid`)
+	trows, err := q.Query(`SELECT ` + taskCols + ` FROM tasks_live ORDER BY _rid`)
 	if err != nil {
 		return st, err
 	}
 	st.Tasks, err = scanTasks(trows)
 	if err != nil {
+		return st, err
+	}
+
+	// 回收站：读裸表里 deleted_at 非空的那些
+	prrows, err := q.Query(`SELECT id, name, color, deleted_at FROM projects
+		WHERE deleted_at != '' ORDER BY deleted_at DESC, rowid`)
+	if err != nil {
+		return st, err
+	}
+	if st.Trash.Projects, err = scanProjects(prrows); err != nil {
+		return st, err
+	}
+
+	trrows, err := q.Query(`SELECT ` + taskCols + ` FROM tasks
+		WHERE deleted_at != '' ORDER BY deleted_at DESC, rowid`)
+	if err != nil {
+		return st, err
+	}
+	if st.Trash.Tasks, err = scanTasks(trrows); err != nil {
 		return st, err
 	}
 
@@ -711,10 +791,11 @@ func (s *Store) loadTask(q querier, id string) (Task, error) {
 	var t Task
 	var rule string
 	var rolled int
-	err := q.QueryRow(`SELECT id, project_id, title, descr, status, priority, due, due_time,
-		repeat_rule, series_id, created_at, done_at, rolled FROM tasks WHERE id = ?`, id).
+	// 只认活任务：回收站里的任务不可编辑（要改先恢复）
+	err := q.QueryRow(`SELECT `+taskCols+` FROM tasks_live WHERE id = ?`, id).
 		Scan(&t.ID, &t.ProjectID, &t.Title, &t.Desc, &t.Status, &t.Priority,
-			&t.Due, &t.DueTime, &rule, &t.SeriesID, &t.CreatedAt, &t.DoneAt, &rolled)
+			&t.Due, &t.DueTime, &rule, &t.SeriesID, &t.CreatedAt, &t.DoneAt, &rolled,
+			&t.DeletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, errNotFound
 	}
@@ -897,11 +978,20 @@ func (s *Store) SetSettings(in Settings) (Snapshot, error) {
 	return s.snapshotLocked()
 }
 
+/* ---------- 删除 / 回收站 ----------
+ *
+ * 删除是"软删"：只把 deleted_at 写成当天，行还在库里，可在回收站恢复。
+ * 只有 EmptyTrash / Purge* 才是真 DELETE。读路径全部走 *_live 视图，
+ * 所以软删的数据不会漏进看板、日历、统计、导出。
+ */
+
+// DeleteTask 把任务放进回收站
 func (s *Store) DeleteTask(id string) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ?`, id)
+	res, err := s.db.Exec(`UPDATE tasks SET deleted_at = ?
+		WHERE id = ? AND deleted_at = ''`, today(), id)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -911,8 +1001,8 @@ func (s *Store) DeleteTask(id string) (Snapshot, error) {
 	return s.snapshotLocked()
 }
 
-// DeleteSeries 删掉同一循环组的所有历次记录。series 为空时返回参数错误，
-// 免得前端传错把一次性任务误删。
+// DeleteSeries 把同一循环组的所有历次记录（活着的那些）放进回收站。
+// series 为空时返回参数错误，免得前端传错把一次性任务误删。
 func (s *Store) DeleteSeries(series string) (Snapshot, error) {
 	if series == "" {
 		return Snapshot{}, errors.New("缺少组 ID")
@@ -920,12 +1010,179 @@ func (s *Store) DeleteSeries(series string) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	res, err := s.db.Exec(`DELETE FROM tasks WHERE series_id = ?`, series)
+	res, err := s.db.Exec(`UPDATE tasks SET deleted_at = ?
+		WHERE series_id = ? AND deleted_at = ''`, today(), series)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Snapshot{}, errNotFound
+	}
+	return s.snapshotLocked()
+}
+
+// DeleteProject 删项目，并把它下面的任务一起放进回收站（级联）。
+// 恢复时按 project_id 关联，不需要额外记录"哪些任务是跟着项目删的"。
+func (s *Store) DeleteProject(id string) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+
+	now := today()
+	res, err := tx.Exec(`UPDATE projects SET deleted_at = ?
+		WHERE id = ? AND deleted_at = ''`, now, id)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Snapshot{}, errNotFound
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET deleted_at = ?
+		WHERE project_id = ? AND deleted_at = ''`, now, id); err != nil {
+		return Snapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Snapshot{}, err
+	}
+	return s.snapshotLocked()
+}
+
+// RestoreTask 把任务从回收站恢复。若它所属项目也被删了，一并恢复——
+// 否则会出现"侧栏没有这个项目、但在全部项目下能看见"的孤儿任务。
+func (s *Store) RestoreTask(id string) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+
+	var pid string
+	err = tx.QueryRow(`SELECT project_id FROM tasks
+		WHERE id = ? AND deleted_at != ''`, id).Scan(&pid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Snapshot{}, errNotFound
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if _, err := tx.Exec(`UPDATE projects SET deleted_at = ''
+		WHERE id = ? AND deleted_at != ''`, pid); err != nil {
+		return Snapshot{}, err
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET deleted_at = '' WHERE id = ?`, id); err != nil {
+		return Snapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Snapshot{}, err
+	}
+	return s.snapshotLocked()
+}
+
+// RestoreProject 恢复项目，并把它下面所有被一起删掉的任务一并恢复
+func (s *Store) RestoreProject(id string) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`UPDATE projects SET deleted_at = ''
+		WHERE id = ? AND deleted_at != ''`, id)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Snapshot{}, errNotFound
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET deleted_at = ''
+		WHERE project_id = ? AND deleted_at != ''`, id); err != nil {
+		return Snapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Snapshot{}, err
+	}
+	return s.snapshotLocked()
+}
+
+// PurgeTask 从回收站里彻底删掉一条任务
+func (s *Store) PurgeTask(id string) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	res, err := s.db.Exec(`DELETE FROM tasks WHERE id = ? AND deleted_at != ''`, id)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Snapshot{}, errNotFound
+	}
+	return s.snapshotLocked()
+}
+
+// PurgeProject 从回收站里彻底删掉项目和它下面的任务
+func (s *Store) PurgeProject(id string) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+
+	// 只允许清理"已在回收站"的项目，避免把活项目一刀删掉
+	var one int
+	err = tx.QueryRow(`SELECT 1 FROM projects
+		WHERE id = ? AND deleted_at != ''`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Snapshot{}, errNotFound
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM tasks WHERE project_id = ?`, id); err != nil {
+		return Snapshot{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
+		return Snapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Snapshot{}, err
+	}
+	return s.snapshotLocked()
+}
+
+// EmptyTrash 清空回收站：真删除，不可恢复。
+// 不顺手 VACUUM——那会整库重写一遍，在 TF 卡上是笔不必要的写；空间会被后续写入复用。
+func (s *Store) EmptyTrash() (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`DELETE FROM tasks WHERE deleted_at != ''`); err != nil {
+		return Snapshot{}, err
+	}
+	if _, err := tx.Exec(`DELETE FROM projects WHERE deleted_at != ''`); err != nil {
+		return Snapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Snapshot{}, err
 	}
 	return s.snapshotLocked()
 }
@@ -1206,7 +1463,7 @@ func checkTaskFields(t Task) error {
 
 func projectExists(q querier, id string) bool {
 	var one int
-	return q.QueryRow(`SELECT 1 FROM projects WHERE id = ?`, id).Scan(&one) == nil
+	return q.QueryRow(`SELECT 1 FROM projects_live WHERE id = ?`, id).Scan(&one) == nil
 }
 
 // nextTask 完成一个循环任务后生成下一张卡；不循环或已滚动过则返回 false

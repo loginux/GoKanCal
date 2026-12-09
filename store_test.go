@@ -272,3 +272,212 @@ func TestDoneAtInvariant(t *testing.T) {
 		t.Errorf("恶意 doneAt 写进去了: %q", bad2.DoneAt)
 	}
 }
+
+/* ---------- 软删除与回收站 ---------- */
+
+func trHasTask(list []Task, id string) bool {
+	for _, x := range list {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func trHasProject(list []Project, id string) bool {
+	for _, x := range list {
+		if x.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSoftDeleteAndTrash(t *testing.T) {
+	st, err := OpenStore(filepath.Join(t.TempDir(), "trash.db"))
+	if err != nil {
+		t.Fatalf("打开库失败: %v", err)
+	}
+	defer st.Close()
+
+	snap, err := st.AddProject("P", "#1D9E75")
+	if err != nil {
+		t.Fatalf("建项目失败: %v", err)
+	}
+	pid := snap.Projects[0].ID
+
+	add := func(title, status string) string {
+		s, err := st.AddTask(Task{ProjectID: pid, Title: title, Status: status, Priority: "mid"})
+		if err != nil {
+			t.Fatalf("建任务失败: %v", err)
+		}
+		for _, x := range s.Tasks {
+			if x.Title == title {
+				return x.ID
+			}
+		}
+		t.Fatalf("找不到刚建的任务 %s", title)
+		return ""
+	}
+
+	a := add("A", "todo")
+	b := add("B", "done")
+
+	// 1) 删任务：从活列表消失，进回收站，并带上删除日期
+	s, err := st.DeleteTask(a)
+	if err != nil {
+		t.Fatalf("删任务失败: %v", err)
+	}
+	if trHasTask(s.Tasks, a) {
+		t.Error("删除后任务仍在活列表里")
+	}
+	if s.Trash == nil || !trHasTask(s.Trash.Tasks, a) {
+		t.Error("删除后任务没进回收站")
+	}
+	for _, x := range s.Trash.Tasks {
+		if x.ID == a && x.DeletedAt == "" {
+			t.Error("回收站里的任务缺少 deletedAt")
+		}
+	}
+
+	// 2) 回收站里的任务不可编辑，也不能重复删
+	if _, err := st.UpdateTask(a, Task{ProjectID: pid, Title: "改", Status: "todo", Priority: "mid"}); err == nil {
+		t.Error("回收站里的任务不应可编辑")
+	}
+	if _, err := st.DeleteTask(a); err == nil {
+		t.Error("重复删除应当报记录不存在")
+	}
+
+	// 3) 恢复任务
+	s, err = st.RestoreTask(a)
+	if err != nil {
+		t.Fatalf("恢复任务失败: %v", err)
+	}
+	if !trHasTask(s.Tasks, a) {
+		t.Error("恢复后任务没回到活列表")
+	}
+	if s.Trash != nil && trHasTask(s.Trash.Tasks, a) {
+		t.Error("恢复后任务仍在回收站")
+	}
+
+	// 4) 删项目：项目与其下任务一起进回收站
+	s, err = st.DeleteProject(pid)
+	if err != nil {
+		t.Fatalf("删项目失败: %v", err)
+	}
+	if len(s.Projects) != 0 {
+		t.Errorf("删项目后活项目数应为 0，实为 %d", len(s.Projects))
+	}
+	if s.Trash == nil || !trHasProject(s.Trash.Projects, pid) {
+		t.Error("删除的项目没进回收站")
+	}
+	if trHasTask(s.Tasks, a) || trHasTask(s.Tasks, b) {
+		t.Error("项目下的任务没跟着进回收站")
+	}
+	if !trHasTask(s.Trash.Tasks, a) || !trHasTask(s.Trash.Tasks, b) {
+		t.Error("项目下的任务没出现在回收站里")
+	}
+
+	// 5) 已删项目不能再往里建任务
+	if _, err := st.AddTask(Task{ProjectID: pid, Title: "C", Status: "todo", Priority: "mid"}); err == nil {
+		t.Error("已删项目不应还能建任务")
+	}
+
+	// 6) 恢复项目：项目与其任务一起回来
+	s, err = st.RestoreProject(pid)
+	if err != nil {
+		t.Fatalf("恢复项目失败: %v", err)
+	}
+	if len(s.Projects) != 1 {
+		t.Errorf("恢复后活项目数应为 1，实为 %d", len(s.Projects))
+	}
+	if !trHasTask(s.Tasks, a) || !trHasTask(s.Tasks, b) {
+		t.Error("恢复项目后任务没一起回来")
+	}
+
+	// 7) 彻底删除单条
+	if _, err := st.DeleteTask(a); err != nil {
+		t.Fatalf("删任务失败: %v", err)
+	}
+	s, err = st.PurgeTask(a)
+	if err != nil {
+		t.Fatalf("彻底删除失败: %v", err)
+	}
+	if s.Trash != nil && trHasTask(s.Trash.Tasks, a) {
+		t.Error("彻底删除后仍在回收站")
+	}
+	if _, err := st.RestoreTask(a); err == nil {
+		t.Error("彻底删除后不应能恢复")
+	}
+
+	// 8) 清空回收站
+	if _, err := st.DeleteProject(pid); err != nil {
+		t.Fatalf("删项目失败: %v", err)
+	}
+	s, err = st.EmptyTrash()
+	if err != nil {
+		t.Fatalf("清空回收站失败: %v", err)
+	}
+	if s.Trash != nil && (len(s.Trash.Tasks) > 0 || len(s.Trash.Projects) > 0) {
+		t.Error("清空后回收站仍有内容")
+	}
+	if _, err := st.RestoreProject(pid); err == nil {
+		t.Error("清空后不应还能恢复项目")
+	}
+}
+
+// DeleteSeries 应当只把"活着的"历次放进回收站，已删的不会重复计数
+func TestDeleteSeriesSoft(t *testing.T) {
+	st, err := OpenStore(filepath.Join(t.TempDir(), "series.db"))
+	if err != nil {
+		t.Fatalf("打开库失败: %v", err)
+	}
+	defer st.Close()
+
+	snap, err := st.AddProject("P", "#2F6FEB")
+	if err != nil {
+		t.Fatalf("建项目失败: %v", err)
+	}
+	pid := snap.Projects[0].ID
+	due := d(1)
+
+	s, err := st.AddTask(Task{
+		ProjectID: pid, Title: "R", Status: "todo", Priority: "mid", Due: due,
+		Repeat: Repeat{Freq: "weekly", Every: 1, Weekdays: []int{}},
+	})
+	if err != nil {
+		t.Fatalf("建循环任务失败: %v", err)
+	}
+	first := s.Tasks[0]
+	if first.SeriesID == "" {
+		t.Fatal("循环任务应当有 seriesId")
+	}
+
+	// 完成一次 → 生成下一次，同属一组
+	in := first
+	in.Status = "done"
+	s, err = st.UpdateTask(first.ID, in)
+	if err != nil {
+		t.Fatalf("完成失败: %v", err)
+	}
+	if len(s.Tasks) != 2 {
+		t.Fatalf("完成后应有 2 条，实为 %d", len(s.Tasks))
+	}
+
+	// 删整串 → 两条都进回收站
+	s, err = st.DeleteSeries(first.SeriesID)
+	if err != nil {
+		t.Fatalf("删整串失败: %v", err)
+	}
+	if len(s.Tasks) != 0 {
+		t.Errorf("删整串后活任务应为 0，实为 %d", len(s.Tasks))
+	}
+	if s.Trash == nil || len(s.Trash.Tasks) != 2 {
+		t.Errorf("回收站应有 2 条，实为 %d", len(s.Trash.Tasks))
+	}
+
+	// 再删一次同一串 → 已经没有活的了，应报不存在
+	if _, err := st.DeleteSeries(first.SeriesID); err == nil {
+		t.Error("重复删整串应当报记录不存在")
+	}
+}
