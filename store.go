@@ -67,7 +67,7 @@ type State struct {
 	ArchiveDays int       `json:"archiveDays"` // 已完成超过多少天自动归档；0 = 不归档
 	WarnHours   int       `json:"warnHours"`   // 截止前多少小时内标"临近"
 	WarnDays    int       `json:"warnDays"`    // 截止前多少天内标"注意"
-	DefaultView string    `json:"defaultView"` // 打开时默认视图：board | calendar
+	DefaultView string    `json:"defaultView"` // 打开时默认视图：list（任务页）| calendar
 	Trash       *Trash    `json:"trash,omitempty"`
 }
 
@@ -595,9 +595,11 @@ func (s *Store) readState(q querier) (State, error) {
 	st.ArchiveDays = metaInt(q, "archive_days", 30, 0, 3650)
 	st.WarnHours = metaInt(q, "warn_hours", 24, 1, 720)
 	st.WarnDays = metaInt(q, "warn_days", 3, 1, 60)
-	st.DefaultView = metaStr(q, "default_view", "board")
-	if st.DefaultView != "board" && st.DefaultView != "calendar" {
-		st.DefaultView = "board"
+	// 默认视图：list（任务页，看板/列表两种模式）/ calendar。
+	// 1.2.0 起这项只认 list / calendar，旧库里的 board 视为非法，落到默认值。
+	st.DefaultView = metaStr(q, "default_view", "list")
+	if st.DefaultView != "list" && st.DefaultView != "calendar" {
+		st.DefaultView = "list"
 	}
 	return st, nil
 }
@@ -964,8 +966,8 @@ func (s *Store) SetSettings(in Settings) (Snapshot, error) {
 	}
 	if in.DefaultView != nil {
 		v := *in.DefaultView
-		if v != "board" && v != "calendar" {
-			return Snapshot{}, errors.New("默认视图只能是 board 或 calendar")
+		if v != "list" && v != "calendar" {
+			return Snapshot{}, errors.New("默认视图只能是 list 或 calendar")
 		}
 		if err := set("default_view", v); err != nil {
 			return Snapshot{}, err

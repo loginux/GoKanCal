@@ -161,6 +161,9 @@ tasks_live    = tasks    WHERE deleted_at = ''
 - **颜色只能取 CSS 变量**：主题靠 `:root` / `:root[data-theme="dark"]` 两套变量切换。新增样式禁止写死十六进制色（尤其 `#fff` 当背景），否则暗色下会出现白块。语义变量：`--card`（卡片面）、`--sunken`（内凹/列底）、`--hover`、`--tint`、`--on-strong`（深色底上的字）、`--ubg-*`/`--ubd-*`/`--uc-*`（紧急度四档）。
 - 紧急度底色由 `urgencyOf()` 返回 `var(--ubg-<kind>)` 这类变量名，**不要改回十六进制**——那样切主题就得重渲染全部卡片。
 - 主题偏好存 `localStorage['gokancal-theme']`（`auto`/`light`/`dark`），这是 UI 偏好、不是业务数据，允许放在浏览器端；不要挪到服务端 `meta` 里。
+- 「任务」页的排法（看板 / 列表）同理存 `localStorage['gokancal-layout']`（`board`/`list`）。
+  注意与服务端的 `defaultView` 分工：**defaultView 只决定打开哪个标签页**（`list`/`calendar`），
+  具体排法归浏览器。两者名字都带 list，但含义不同，别混。
 - 底部状态栏是 `#statusbar`，内容是「连接状态 / 版本 / 项目·任务计数 / 同步时间 / 主题切换」。版本来自 `/api/version`，不得写死在 HTML 里。
 - **通用类名必须带作用域**：`.empty` 曾同时用于「列内空态占位」和「日期按钮的未设置文字」，结果虚线边框 + 16px 内边距长到了按钮文字上（表现为按钮外面多一圈虚线）。空态占位已收窄为 `.col-body > .empty`，日期文字的修饰类改名为 `.is-empty`。新增 `.empty` / `.active` / `.on` 这类通用名之前先 `grep` 一遍。
 - 滚动条样式统一由全局 `::-webkit-scrollbar`（7px / 圆角 / 透明轨道）控制，不要给单个容器写更粗的滚动条；紧凑浮层（`.pk-col`）用 `scrollbar-width:none` 直接隐藏。

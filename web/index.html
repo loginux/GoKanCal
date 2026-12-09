@@ -298,6 +298,29 @@ button.done-sec:hover .car{color:var(--text-2)}
 
 /* ---------- 归档视图 ---------- */
 .archive,.trash{flex:1;display:none;flex-direction:column;min-width:0;padding:16px 18px 14px}
+
+/* 列表模式：与看板同属「任务」页，是同一份数据的另一种排法 */
+.listview{flex:1;display:none;flex-direction:column;min-width:0;padding:14px 18px 12px}
+.lv-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:6px;width:100%;max-width:940px;margin:0 auto}
+.lv-group{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:1;background:var(--bg);padding:10px 2px 4px;font-size:11px;color:var(--text-3)}
+.lv-group:first-child{padding-top:0}
+.lv-group .n{font-variant-numeric:tabular-nums;color:var(--text-3)}
+.lv-group .ln{flex:1;height:1px;background:var(--border)}
+.lv-group.warn{color:var(--u-over)}
+/* 行复用 .card 的紧急度底色与左侧色条，只把纵向布局改成横向 */
+.card.lr{align-items:center;gap:10px;padding:8px 12px 8px 15px;display:flex}
+.card.lr::before{top:50%;transform:translateY(-50%);bottom:auto;height:16px;border-radius:3px}
+.card.lr:hover{box-shadow:0 1px 5px rgba(30,30,20,.09);border-color:var(--border-2)}
+/* 看板里勾选圈是绝对定位钉在卡片右上角；列表是横排，要放回行首占位 */
+.card.lr .card-check{position:static;flex:0 0 auto;opacity:1;top:auto;right:auto}
+.card.lr:hover .card-check{border-color:var(--border-2)}
+.lr .card-title{flex:1;min-width:0;padding-right:0;font-size:13px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.lr .tag{max-width:150px;flex:0 0 auto}
+.lr .due{margin-left:0;min-width:96px;text-align:right}
+.lr .lr-st{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-3);min-width:52px;justify-content:flex-end}
+.lr .lr-st i{width:6px;height:6px;border-radius:99px;display:inline-block}
+.card.lr.is-done .card-title{text-decoration:line-through;color:var(--text-3);text-decoration-color:var(--border-2)}
+.lv-empty{margin-top:56px;text-align:center;font-size:12.5px;color:var(--text-3);line-height:2}
 .arc-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 auto 10px;width:100%;max-width:840px}
 .arc-search{width:240px;height:32px;border:1px solid var(--border);border-radius:8px;padding:0 10px;background:var(--card);font-size:13px;outline:none;transition:.12s}
 .arc-search:focus{border-color:var(--border-2)}
@@ -417,12 +440,39 @@ button.done-sec:hover .car{color:var(--text-2)}
 @media (max-width:820px){
   .cal-grid,.cal-week{min-width:700px}
 }
+/* 窄屏顶栏放不下：品牌、四个标签、搜索、设置、新建加起来要 660px 以上。
+   压到 700px 以下就折成两行——标签+按钮一行，搜索独占一行，别把按钮挤成一条线。 */
+@media (max-width:700px){
+  .topbar{height:auto;flex-wrap:wrap;padding:8px 10px;gap:8px}
+  .brand{display:none}
+  .viewswitch{order:1}
+  .spacer{display:none}
+  #btnSettings{order:2}
+  #btnNew{order:3}
+  .search{order:4;flex:1 0 100%;width:auto;min-width:0}
+  /* 状态栏也放不下：版本号与运行时长在手机上没啥用，隐掉。
+     注意用 id 选择器——`.statusbar .sb-item` 的特异性比 `.sb-ver` 高 */
+  .statusbar{padding:0 10px;gap:8px}
+  #sbUp,#sbVer{display:none}
+}
+/* 360 这类窄屏还要再收一档，否则状态栏那行文字会把页面撑出横向滚动 */
+@media (max-width:420px){
+  .statusbar{padding:0 8px;gap:6px}
+  #sbSync{display:none}
+  .theme-sw button{padding:0 5px}
+}
 @media (max-width:760px){
   .sidebar{display:none}
   .search{width:120px}
   .column{flex:0 0 84vw;width:84vw}
   .grid3{grid-template-columns:1fr 1fr}
   .topbar .badge{display:none}
+  /* 列表行在手机上一行放不下：项目标签省掉，状态只留色点 */
+  .listview{padding:10px 10px 8px}
+  .card.lr{gap:8px;padding:8px 10px 8px 13px}
+  .lr .tag{display:none}
+  .lr .due{min-width:auto}
+  .lr .lr-st{min-width:0;font-size:0}
 }
 /* ---------- 底部状态栏 ---------- */
 .statusbar{
@@ -451,7 +501,7 @@ button.done-sec:hover .car{color:var(--text-2)}
     GoKanCal<span class="badge">板历</span>
   </div>
   <div class="viewswitch" id="viewSwitch">
-    <button data-view="board" class="on">看板</button>
+    <button data-view="list" class="on">任务</button>
     <button data-view="calendar">日历</button>
     <button data-view="archive">归档</button>
     <button data-view="trash" id="btnTrashView">回收站</button>
@@ -488,6 +538,10 @@ button.done-sec:hover .car{color:var(--text-2)}
     </button>
   </div>
   <div class="stat" id="stat"></div>
+  <div class="seg modesw" id="modeSwitch">
+    <button data-mode="board" class="on">看板</button>
+    <button data-mode="list">列表</button>
+  </div>
   <div class="legend">
     <span><i style="background:var(--u-over)"></i>逾期</span>
     <span><i style="background:var(--u-h24)"></i><span id="lgH24">24h 内</span></span>
@@ -505,6 +559,7 @@ button.done-sec:hover .car{color:var(--text-2)}
     <button class="add-proj" id="btnAddProj">+ 新建项目</button>
   </aside>
   <section class="board" id="board"></section>
+  <section class="listview" id="list"></section>
   <section class="calendar" id="calendar">
     <div class="cal-toolbar">
       <button class="cal-nav" id="calPrev" aria-label="上个月">‹</button>
@@ -758,9 +813,16 @@ button.done-sec:hover .car{color:var(--text-2)}
   // 首屏渲染发生在拿到数据之前，形状必须和 applySnapshot 完全一致，
   // 否则 renderStatus 之类访问 db.trash.* 会抛错，把 boot 流程整个打断
   let db = { projects:[], tasks:[], seq:0, archiveDays:30, warnHours:24, warnDays:3,
-             defaultView:'board', trash:{projects:[], tasks:[]} };
+             defaultView:'list', trash:{projects:[], tasks:[]} };
   const view = { projectId:'all', time:'all', from:'', to:'', q:'', arc:'' };
-  let mode = 'board';
+  // mode = 当前标签页：list（任务）/ calendar / archive / trash
+  // layout = 「任务」页内部的排法：board（看板）/ list（列表）。
+  // 纯 UI 偏好，存 localStorage（和主题同类），不进服务端配置。
+  let mode = 'list';
+  let layout = (() => {
+    try{ return localStorage.getItem('gokancal-layout') === 'list' ? 'list' : 'board'; }
+    catch(e){ return 'board'; }
+  })();
   const cal = { y: new Date().getFullYear(), m: new Date().getMonth() };
   let quickCol = null;
   // 已完成列里"更早"那段是否展开。只记在内存，刷新回到收起
@@ -804,7 +866,7 @@ button.done-sec:hover .car{color:var(--text-2)}
       archiveDays: typeof st.archiveDays === 'number' ? st.archiveDays : 30,
       warnHours: typeof st.warnHours === 'number' ? st.warnHours : 24,
       warnDays: typeof st.warnDays === 'number' ? st.warnDays : 3,
-      defaultView: st.defaultView === 'calendar' ? 'calendar' : 'board',
+      defaultView: st.defaultView === 'calendar' ? 'calendar' : 'list',
       // 回收站：软删除的任务与项目，可恢复
       trash: {
         projects: (st.trash && Array.isArray(st.trash.projects)) ? st.trash.projects : [],
@@ -1084,6 +1146,12 @@ button.done-sec:hover .car{color:var(--text-2)}
     const q = $('#quickInput');
     if(q) q.focus();
 
+    renderStat(list.length);
+  }
+
+  // 筛选栏右侧的统计。看板与列表都要用，所以抽出来——
+  // 早先只在 renderBoard 里算，导致直接以列表模式打开时这一栏是空的
+  function renderStat(shown){
     const total = db.tasks.length;
     const arc = archivedCount();
     const done = db.tasks.filter(t => t.status === 'done').length - arc;
@@ -1092,7 +1160,7 @@ button.done-sec:hover .car{color:var(--text-2)}
       const dl = deadlineOf(t);
       return !!dl && dl.getTime() < Date.now();
     }).length;
-    $('#stat').textContent = `显示 ${list.length} / 共 ${total} · 已完成 ${done}`
+    $('#stat').textContent = `显示 ${shown} / 共 ${total} · 已完成 ${done}`
       + (arc ? ` · 归档 ${arc}` : '') + (late ? ' · 逾期 ' + late : '');
   }
 
@@ -1109,6 +1177,63 @@ button.done-sec:hover .car{color:var(--text-2)}
         ${del}
       </button>`;
     }).join('');
+  }
+
+  /* ---------- 列表模式 ---------- */
+
+  // 「任务」页的另一种排法：按时间分组平铺，一屏能扫 20+ 条。
+  // 与看板共用 visible()（项目/时间/搜索/归档过滤一致），只是分组维度不同。
+  function renderList(){
+    const all = visible().slice().sort(cmpTask);
+    const wsun = weekRange()[1];
+
+    const groups = [
+      {k:'overdue', n:'逾期',   hit: t => t.status !== 'done' && !!t.due && t.due < TODAY},
+      {k:'today',   n:'今天',   hit: t => t.status !== 'done' && t.due === TODAY},
+      {k:'week',    n:'本周',   hit: t => t.status !== 'done' && !!t.due && t.due > TODAY && t.due <= wsun},
+      {k:'later',   n:'以后',   hit: t => t.status !== 'done' && !!t.due && t.due > wsun},
+      {k:'nodue',   n:'无日期', hit: t => t.status !== 'done' && !t.due},
+      {k:'done',    n:'已完成', hit: t => t.status === 'done'}
+    ];
+
+    const used = new Set();
+    let html = '';
+    const emit = (cls, name, items) => {
+      if(!items.length) return;
+      items.forEach(t => used.add(t.id));
+      html += `<div class="lv-group${cls}">${name}<span class="n">· ${items.length}</span><span class="ln"></span></div>`;
+      items.forEach(t => { html += listRow(t); });
+    };
+    groups.forEach(g => emit(g.k === 'overdue' ? ' warn' : '', g.n, all.filter(g.hit)));
+
+    // 兜底：分组没覆盖到的（理论上不会有）也要显示，不能让任务凭空消失
+    const rest = all.filter(t => !used.has(t.id));
+    if(rest.length) emit('', '其他', rest);
+
+    if(!all.length){
+      html = '<div class="lv-empty">' + (view.q || view.time !== 'all' || view.projectId !== 'all'
+        ? '当前筛选下没有任务。<br>试试清空搜索或把时间切回「全部」。'
+        : '这里还没有任务。<br>点右上角「新建任务」开始。') + '</div>';
+    }
+    $('#list').innerHTML = `<div class="lv-list">${html}</div>`;
+    renderStat(all.length);
+  }
+
+  // 行复用 .card 的紧急度底色/左侧色条与勾选按钮，只把纵向排版改成一行
+  function listRow(t){
+    const p = projectOf(t.projectId);
+    const u = urgencyOf(t);
+    const st = STATUS.find(s => s.k === t.status) || STATUS[0];
+    const rep = t.repeat && t.repeat.freq !== 'none' && t.status !== 'done';
+    return `<div class="card lr u-${u.k}${t.status === 'done' ? ' is-done' : ''}" data-id="${t.id}"
+      style="--uc:${u.c};--ubg:${u.bg};--ubd:${u.bd}">
+      <button class="card-check" data-check="${t.id}" title="${t.status==='done'?'标记未完成':'标记完成'}">${t.status==='done'?'✓':''}</button>
+      <span class="card-title">${esc(t.title)}</span>
+      ${t.priority === 'high' ? '<span class="pri-high">高</span>' : ''}
+      <span class="tag"><i style="background:${cssColor(p.color)}"></i><span>${esc(p.name)}</span></span>
+      <span class="due"${rep ? ` title="${esc(repeatLabel(t.repeat))}"` : ''}>${rep ? '<span class="rep">↻</span>' : ''}${esc(u.text || '')}</span>
+      <span class="lr-st"><i style="background:${st.c}"></i>${st.n}</span>
+    </div>`;
   }
 
   /* ---------- 日历视图 ---------- */
@@ -1402,6 +1527,7 @@ button.done-sec:hover .car{color:var(--text-2)}
     if(mode === 'calendar') renderCalendar();
     else if(mode === 'archive') renderArchive();
     else if(mode === 'trash') renderTrash();
+    else if(layout === 'list') renderList();
     else renderBoard();
     $('#lgH24').textContent = db.warnHours + 'h 内';
     $('#lgD3').textContent = db.warnDays + ' 天内';
@@ -1414,6 +1540,7 @@ button.done-sec:hover .car{color:var(--text-2)}
     if(mode === 'calendar') renderCalendar();
     else if(mode === 'archive') renderArchive();
     else if(mode === 'trash') renderTrash();
+    else if(layout === 'list') renderList();
     else renderBoard();
   }
 
@@ -1475,31 +1602,44 @@ button.done-sec:hover .car{color:var(--text-2)}
 
   /* ---------- 视图切换 ---------- */
 
-  const VIEWS = ['board', 'calendar', 'archive', 'trash'];
+  // 四个标签页。list = 「任务」页（内部再分看板/列表两种排法）
+  const VIEWS = ['list', 'calendar', 'archive', 'trash'];
 
   // 视图写进 URL hash：刷新、前进后退、分享链接都能回到原处
   function rememberView(v){
     try{
-      const url = v === 'board' ? location.pathname + location.search : location.pathname + location.search + '#' + v;
-      history.replaceState(null, '', url);
+      history.replaceState(null, '', location.pathname + location.search + '#' + v);
     }catch(e){}
   }
 
   function setView(v){
-    if(VIEWS.indexOf(v) < 0) v = 'board';
+    if(VIEWS.indexOf(v) < 0) v = 'list';
     mode = v;
     rememberView(v);
+    const tasks = v === 'list';
     $$('#viewSwitch button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-    $('#board').style.display = v === 'board' ? 'flex' : 'none';
+    $$('#modeSwitch button').forEach(b => b.classList.toggle('on', b.dataset.mode === layout));
+    $('#modeSwitch').style.display = tasks ? 'flex' : 'none';
+    $('#board').style.display = (tasks && layout === 'board') ? 'flex' : 'none';
+    $('#list').style.display = (tasks && layout === 'list') ? 'flex' : 'none';
     $('#calendar').style.display = v === 'calendar' ? 'flex' : 'none';
     $('#archive').style.display = v === 'archive' ? 'flex' : 'none';
     $('#trash').style.display = v === 'trash' ? 'flex' : 'none';
     $('.filters').style.display = (v === 'calendar' || v === 'archive' || v === 'trash') ? 'none' : 'flex';
     $('#search').style.display = (v === 'archive' || v === 'trash') ? 'none' : '';
-    $('#range').style.display = (v === 'board' && view.time === 'custom') ? 'flex' : 'none';
+    $('#range').style.display = (tasks && view.time === 'custom') ? 'flex' : 'none';
     closeDayPop();
     render();
   }
+
+  // 看板 / 列表 切换：只换「任务」页的排法，筛选条件原样保留
+  $('#modeSwitch').addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]');
+    if(!b || b.dataset.mode === layout) return;
+    layout = b.dataset.mode;
+    try{ localStorage.setItem('gokancal-layout', layout); }catch(err){}
+    setView('list');
+  });
 
   $$('#viewSwitch button').forEach(b => {
     b.addEventListener('click', () => setView(b.dataset.view));
@@ -1563,9 +1703,11 @@ button.done-sec:hover .car{color:var(--text-2)}
     if(dayPop.classList.contains('open') && !e.target.closest('.daypop') && !e.target.closest('.cal-more')) closeDayPop();
   });
 
-  /* ---------- 看板交互 ---------- */
+  /* ---------- 看板 / 列表 共用的卡片交互 ---------- */
 
-  $('#board').addEventListener('click', e => {
+  // 看板与列表的行都是 .card，点勾选改完成状态，点卡片开详情。
+  // data-quick / data-fold 只有看板有，列表里命中不到，留着不影响。
+  function onCardAreaClick(e){
     const chk = e.target.closest('[data-check]');
     if(chk){
       const t = db.tasks.find(x => x.id === chk.dataset.check);
@@ -1590,7 +1732,9 @@ button.done-sec:hover .car{color:var(--text-2)}
     }
     const card = e.target.closest('.card');
     if(card) openModal(card.dataset.id);
-  });
+  }
+  $('#board').addEventListener('click', onCardAreaClick);
+  $('#list').addEventListener('click', onCardAreaClick);
 
   $('#board').addEventListener('keydown', e => {
     if(e.target.id !== 'quickInput') return;
@@ -2022,7 +2166,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 
   function openSettings(){
     settingsOpen = true;
-    $('#setView').innerHTML = [['board', '看板'], ['calendar', '日历']]
+    $('#setView').innerHTML = [['list', '任务'], ['calendar', '日历']]
       .map(([v, n]) => `<button data-set-view="${v}">${n}</button>`).join('');
     syncSettingsUI();
     mask.classList.add('open');
@@ -2209,7 +2353,7 @@ button.done-sec:hover .car{color:var(--text-2)}
 
   window.addEventListener('hashchange', () => {
     const v = (location.hash || '').replace('#', '');
-    const want = VIEWS.indexOf(v) > -1 ? v : 'board';
+    const want = VIEWS.indexOf(v) > -1 ? v : 'list';
     if(want !== mode) setView(want);
   });
 
@@ -2304,9 +2448,10 @@ button.done-sec:hover .car{color:var(--text-2)}
   // 本地秒表：服务端只给初始值，之后前端自己每秒 +1，不必反复请求
   setInterval(() => { uptimeSec++; renderUptime(); }, 1000);
 
-  // 先按 URL 里的视图起，别用 board 覆盖掉 hash（覆盖后 load 就读不到了）
+  // 先按 URL 里的 hash 起视图（统一用 #list / #calendar / #archive / #trash），
+  // 别用默认值覆盖掉 hash——覆盖后 load() 就读不到用户想看的页面了
   const bootHash = (location.hash || '').replace('#', '');
-  setView(VIEWS.indexOf(bootHash) > -1 ? bootHash : 'board');
+  setView(VIEWS.indexOf(bootHash) > -1 ? bootHash : 'list');
   load();
 })();
 
