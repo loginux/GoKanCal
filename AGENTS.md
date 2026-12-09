@@ -202,7 +202,7 @@ curl -s -X PUT -H 'Content-Type: application/json' \
 2. **`nextOccurrence` 的相位与快进**：`daily`/`weekly` 逾期时是否保住周期相位、`advanceMonths` 的月末夹取是否对，值得推演一遍（`addMonthsClamped` 曾因"取上个月最后一天"把 1/31 排到 3/3，已被单测钉住）。
 3. **`Snapshot()` 读失败时返回空状态**（`store.go:568`），`/api/state` 已改用 `SnapshotErr()`（`store.go:580`）返回 500；`Snapshot()` 现在只用于内部兜底，不要再往"数据是唯一产物"的接口上套。
 4. **自动化测试**：`store_test.go` 已覆盖 `normalizeRepeat`/`nextOccurrence`/`nextTask`/字段校验；改循环逻辑后先跑。`UpdateTask` 的循环分支（事务内生成下一次）仍缺单测。
-5. **`PUT /api/tasks/{id}` 是全量覆盖**（见 §5）：实际实现从 `old` 起步只覆盖前端回传的 8 个字段，`id`/`seriesId`/`createdAt`/`doneAt`/`rolled` 从库里保留——**比"漏传即清空"更安全**，文档已据此修正。不要把"漏传清空"当成实现行为来改。
+5. **`PUT /api/tasks/{id}` 是全量覆盖**（见 §5）：实现从 `old` 起步，覆盖前端回传的字段，`id`/`seriesId`/`createdAt`/`rolled` 从库里保留——**比"漏传即清空"更安全**。`doneAt` 自 1.0.1 起**可被客户端传值**（手动修正完成时间），但必须过 `validDate`；`status=done` 且未传/非法时落今天，`status≠done` 一律清空（不变量 §4.2.3）。
 6. **并发**：`Store.mu` + `SetMaxOpenConns(1)` 把并发压成串行，正确但吞吐受限。`RestoreFrom` 的临时文件写和校验已挪进锁内并改用唯一名，无锁外写。
 7. **XSS**：检查所有 `innerHTML` 拼接点，用户可控字段（`title`、`desc`、`dueTime`、颜色、项目名）是否都过了 `esc()` / `cssColor()`；`sanitizeAll()` 是恢复库的落地兜底。
 8. **可移植性**：`file:` DSN 在 Windows 的做法（`filepath.ToSlash`）是否会破坏 UNC 路径 `/` 或盘符；OpenWrt 上 `/mnt/sda1` 这类只读挂载点启动失败是否有清晰报错。

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -192,5 +193,82 @@ func TestDaysBetweenIgnoresDST(t *testing.T) {
 	b := time.Date(2026, 4, 1, 0, 0, 0, 0, time.Local)
 	if got := daysBetween(a, b); got != 31 {
 		t.Errorf("跨夏令时天数算错: got %d want 31", got)
+	}
+}
+
+// 完成时间（done_at）语义：done 必有值 / 非 done 必为空 / 允许手动修正。
+func TestDoneAtInvariant(t *testing.T) {
+	st, err := OpenStore(filepath.Join(t.TempDir(), "doneat.db"))
+	if err != nil {
+		t.Fatalf("打开库失败: %v", err)
+	}
+	defer st.Close()
+
+	snap, err := st.AddProject("P", "#1D9E75")
+	if err != nil {
+		t.Fatalf("建项目失败: %v", err)
+	}
+	pid := snap.Projects[0].ID
+
+	newTask := func(status string) Task {
+		s, err := st.AddTask(Task{ProjectID: pid, Title: "T", Status: status, Priority: "mid"})
+		if err != nil {
+			t.Fatalf("建任务失败: %v", err)
+		}
+		for _, tk := range s.Tasks {
+			if tk.Title == "T" {
+				return tk
+			}
+		}
+		t.Fatal("找不到刚建的任务")
+		return Task{}
+	}
+	patch := func(tk Task, status, doneAt string) Task {
+		in := tk
+		in.Status = status
+		in.DoneAt = doneAt
+		s, err := st.UpdateTask(tk.ID, in)
+		if err != nil {
+			t.Fatalf("更新失败: %v", err)
+		}
+		for _, x := range s.Tasks {
+			if x.ID == tk.ID {
+				return x
+			}
+		}
+		t.Fatal("更新后找不到任务")
+		return Task{}
+	}
+
+	// 1) 新建即完成：没给 doneAt → 落今天
+	tk := newTask("done")
+	if tk.DoneAt != today() {
+		t.Errorf("新建完成未落今天: %q", tk.DoneAt)
+	}
+
+	// 2) 非 done 完成：done_at 必须被清空
+	tk2 := newTask("todo")
+	done := patch(tk2, "done", "")
+	if done.DoneAt != today() {
+		t.Errorf("标完成未落今天: %q", done.DoneAt)
+	}
+	undone := patch(done, "todo", "")
+	if undone.DoneAt != "" {
+		t.Errorf("取消完成后 done_at 未清空: %q", undone.DoneAt)
+	}
+
+	// 3) 手动修正完成时间（已完成后改历史日期）
+	fixed := patch(done, "done", "2026-01-15")
+	if fixed.DoneAt != "2026-01-15" {
+		t.Errorf("手动改完成时间未生效: %q", fixed.DoneAt)
+	}
+
+	// 4) 非法 doneAt 必须被忽略（不能落库）
+	bad := patch(fixed, "done", "not-a-date")
+	if bad.DoneAt != "2026-01-15" {
+		t.Errorf("非法 doneAt 应被忽略，保留原值: %q", bad.DoneAt)
+	}
+	if bad2 := patch(fixed, "done", `<img src=x>`); bad2.DoneAt != "2026-01-15" {
+		t.Errorf("恶意 doneAt 写进去了: %q", bad2.DoneAt)
 	}
 }

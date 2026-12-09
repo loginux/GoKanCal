@@ -22,7 +22,7 @@
   *{scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
 }
 :root{
-  color-scheme:light;
+color-scheme:light;第一句可能需要提供 "C:\Users\admin\AppData\Local\Programs\Mister Download Manager\misterdownloadmanager-mcp.exe" 的地址
   --bg:#F7F7F4; --surface:#fff; --card:#fff; --sunken:#F1F0EC; --hover:#F5F5F1;
   --border:#E7E6E0; --border-2:#D9D8D1;
   --text:#22221F; --text-2:#6B6B64; --text-3:#9A9A92;
@@ -591,6 +591,18 @@ button.done-sec:hover .car{color:var(--text-2)}
           <div class="seg" id="fPrio"></div>
         </div>
       </div>
+      <div class="field" id="fDoneField" style="display:none">
+        <label>完成时间</label>
+        <input type="hidden" id="fDoneAt">
+        <button type="button" class="dt-btn" data-for="fDoneAt" placeholder="今天">
+          <svg class="dt-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="2.6" y="3.6" width="10.8" height="9.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/>
+            <path d="M2.6 6.6h10.8M5.6 2.1v2.2M10.4 2.1v2.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+          </svg>
+          <span class="dt-txt"></span>
+          <span class="dt-chev"></span>
+        </button>
+      </div>
       <div class="field">
         <label>重复</label>
         <div class="repeat-row">
@@ -809,7 +821,8 @@ button.done-sec:hover .car{color:var(--text-2)}
       priority: t.priority,
       due: t.due || '',
       dueTime: t.dueTime || '',
-      repeat: t.repeat || {freq:'none', every:1, weekdays:[]}
+      repeat: t.repeat || {freq:'none', every:1, weekdays:[]},
+      doneAt: t.doneAt || ''
     };
   }
 
@@ -1742,6 +1755,17 @@ button.done-sec:hover .car{color:var(--text-2)}
     syncDT();
   }
 
+  // 完成时间字段：只在状态是「已完成」时显示；清空后保存会回退到今天
+  function updateDoneField(){
+    const sOn = $('#fStatus .on');
+    const isDone = sOn && sOn.dataset.v === 'done';
+    $('#fDoneField').style.display = isDone ? '' : 'none';
+    if(isDone && !$('#fDoneAt').value){
+      $('#fDoneAt').value = TODAY;
+    }
+    syncDT();
+  }
+
   $('#btnClearUntil').addEventListener('click', () => { $('#fUntil').value = ''; syncDT(); });
 
   $('#fRepeat').addEventListener('change', () => updateRepeatExtra());
@@ -1790,7 +1814,9 @@ button.done-sec:hover .car{color:var(--text-2)}
     $('#fDue').value = t.due || '';
     $('#fTime').value = t.dueTime || '';
     $('#fDesc').value = t.desc || '';
+    $('#fDoneAt').value = t.doneAt || '';
     renderRepeatUI(t.repeat);
+    updateDoneField();
     $('#fMeta').textContent = `创建于 ${t.createdAt || '—'}` + (t.doneAt ? ` · 完成于 ${t.doneAt}` : '');
     $('#btnDelete').style.display = '';
     // 只有循环任务才有"整串"
@@ -1822,7 +1848,9 @@ button.done-sec:hover .car{color:var(--text-2)}
     $('#fDue').value = due;
     $('#fTime').value = '';
     $('#fDesc').value = '';
+    $('#fDoneAt').value = '';
     renderRepeatUI({freq:'none', every:1, weekdays:[]});
+    updateDoneField();
     $('#fMeta').textContent = '';
     $('#btnDelete').style.display = 'none';
     $('#btnSeries').style.display = 'none';
@@ -1924,6 +1952,7 @@ button.done-sec:hover .car{color:var(--text-2)}
   $('#fStatus').addEventListener('click', e => {
     const b = e.target.closest('button'); if(!b) return;
     $$('#fStatus button').forEach(x => x.classList.toggle('on', x === b));
+    updateDoneField();
   });
   $('#fPrio').addEventListener('click', e => {
     const b = e.target.closest('button'); if(!b) return;
@@ -1966,7 +1995,8 @@ button.done-sec:hover .car{color:var(--text-2)}
       due: dueVal,
       dueTime: $('#fTime').value || '',
       desc: $('#fDesc').value.trim(),
-      repeat: repeat
+      repeat: repeat,
+      doneAt: $('#fDoneAt').value || ''
     };
 
     // 保存失败时保留弹窗与输入，别让用户白打一遍字

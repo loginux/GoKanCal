@@ -771,7 +771,10 @@ func (s *Store) UpdateTask(id string, in Task) (Snapshot, error) {
 	}
 
 	if t.Status == "done" && old.Status != "done" {
-		if t.DoneAt == "" {
+		// 刚完成：优先用客户端带来的完成时间（手动修正场景），没给或非法才落今天
+		if validDate(in.DoneAt) && in.DoneAt != "" {
+			t.DoneAt = in.DoneAt
+		} else {
 			t.DoneAt = today()
 		}
 		if next, ok := nextTask(t); ok {
@@ -800,7 +803,15 @@ func (s *Store) UpdateTask(id string, in Task) (Snapshot, error) {
 			snap.Spawned = &Spawn{Due: next.Due, DueTime: next.DueTime, Title: next.Title}
 			return snap, nil
 		}
-	} else if t.Status != "done" {
+	} else if t.Status == "done" {
+		// 已经是 done 的任务，允许单独修正完成时间（手动改完成日）；
+		// 客户端没给则保留原值，原值也为空（脏数据）时兜底今天，保证 done 必有 done_at
+		if validDate(in.DoneAt) && in.DoneAt != "" {
+			t.DoneAt = in.DoneAt
+		} else if t.DoneAt == "" {
+			t.DoneAt = today()
+		}
+	} else {
 		t.DoneAt = ""
 	}
 
