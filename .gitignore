@@ -1,0 +1,22 @@
+# 构建产物（build.sh / Makefile 生成，不进版本库）
+/dist/
+/gokancal
+/gokancal.exe
+
+# 运行时数据：SQLite 库及其 WAL、备份
+*.db
+*.db-wal
+*.db-shm
+
+# 临时文件
+_check.js
+_t/
+*.log
+.DS_Store
+Thumbs.db
+
+# 助手工作区状态，非源码
+/.workbuddy/
+
+# 源码同步临时包（tar 打包上传用，勿入库）
+/_sync*.tgz
