@@ -144,6 +144,23 @@ tasks_live    = tasks    WHERE deleted_at = ''
 - 响应一律 `Cache-Control: no-store`；`/` 与 `*.html` 额外加 `no-store`，防止升级后拿到旧页面。
 - 请求体上限 1MB（`MaxBytesReader`）。
 
+### 5.1 非 `/api` 的对外端点
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/mcp/info.json` | MCP 桥接版本、文件大小、SHA256、`appVersion`/`selfConsistent` |
+| GET | `/mcp/gokancal_mcp.py` | 内嵌的桥接源码（`text/plain`，明文） |
+| GET | `/mcp/README.md` | 内嵌的桥接文档 |
+| GET | `/mcp/gokancal-mcp.tar.gz` | 上面两个文件打包（**运行时**用 `compress/gzip`+`archive/tar` 现压，不占二进制） |
+| GET | `/mcp/` | 人读的端点说明 |
+
+- 这两个文件通过 `//go:embed mcp/gokancal_mcp.py mcp/README.md` 进二进制，**内嵌原样字节、不预压缩**。
+  预压缩只省 15.5KB（0.15%），却要在构建期多一道"先生成 .gz"的步骤，且改完 `.py` 忘了重压会静默发出旧文件。
+- **桥接版本必须与主程序版本一致**：`mcp/gokancal_mcp.py` 的 `SERVER_VERSION` 由
+  `TestMCPVersionMatchesBuildDefault` 对着 `build.sh` 的默认版本把关。升版本时两处一起改。
+- MCP 侧在每次 `tools/call` 前探 `/api/version`（缓存 60 秒），两端「主.次」不一致就 `isError` 拒绝，
+  `server_info` 工具自身豁免。补丁位不同（1.3.0 ↔ 1.3.1）放行——修 bug 不改接口形状。
+
 ## 6. 前端约束
 
 - 单文件、单 `<script>`、无外部请求（除同源 `/api/*`）。不许引入 CDN 字体/图标/库。

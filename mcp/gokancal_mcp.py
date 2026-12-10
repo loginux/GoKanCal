@@ -18,11 +18,15 @@
 import json
 import os
 import sys
+import time
 import urllib.request
 import urllib.error
 
 SERVER_NAME = "gokancal"
-SERVER_VERSION = "1.1.0"
+# 与主程序版本对齐；改主程序版本时这里要一起改（CI 的 Release 会把两者一起打包）
+SERVER_VERSION = "1.3.1"
+# 兼容口径：只比「主.次」，补丁位不同不算不兼容（1.2.0 ↔ 1.2.1 允许）
+COMPAT_LEVEL = 2
 
 
 def _resolve_base():
@@ -70,9 +74,70 @@ def api(method, path, body=None):
         raise RuntimeError("连不上 GoKanCal 服务（%s）：%s" % (BASE_URL, e.reason))
 
 
+# ---------- 版本对齐 ----------
+#
+# 为什么要有这层：MCP 只是把 HTTP 接口包一层，接口是随主程序走的。
+# 两边版本错开时，调到的可能是尚不存在的路径（例如 1.0.x 没有 /api/trash/*），
+# 表现成 404 或"记录不存在"，看起来像数据问题而不是版本问题，很难排查。
+
+_ver_cache = {"at": 0.0, "info": None}
+
+
+def _numver(s):
+    """'1.2.0' -> (1,2,0)；非法片段按 0 处理，永不抛异常（版本串不该让进程挂掉）。"""
+    out = []
+    for part in (s or "").split(".")[:3]:
+        try:
+            out.append(int(part))
+        except ValueError:
+            out.append(0)
+    while len(out) < 3:
+        out.append(0)
+    return tuple(out)
+
+
+def server_version(cache_sec=60):
+    """探测服务端 /api/version。默认缓存 60 秒，避免每次工具调用都多一次网络往返。"""
+    now = time.time()
+    if _ver_cache["info"] is not None and now - _ver_cache["at"] < cache_sec:
+        return _ver_cache["info"]
+    info = api("GET", "/version")
+    _ver_cache["info"] = info
+    _ver_cache["at"] = now
+    return info
+
+
+def version_gate():
+    """版本不一致就抛 RuntimeError，调用方据此拒绝本次工具调用。
+
+    只比主.次：补丁位（修 bug）不改变接口形状，没必要为此拒绝服务。
+    """
+    info = server_version()
+    sv = info.get("version") or ""
+    mine, theirs = _numver(SERVER_VERSION)[:COMPAT_LEVEL], _numver(sv)[:COMPAT_LEVEL]
+    if mine == theirs:
+        return info
+    if theirs < mine:
+        hint = "服务端过旧，请先升级 GoKanCal 服务端。"
+    else:
+        hint = ("MCP 桥接过旧，请更新本机的 gokancal_mcp.py：\n"
+                "  %s/mcp/gokancal_mcp.py\n"
+                "（服务端已把配套的桥接文件内嵌，取下来覆盖本地文件后重启 MCP 客户端即可；"
+                "版本与大小见 %s/mcp/info.json）" % (BASE_URL, BASE_URL))
+    raise RuntimeError(
+        "版本不匹配：MCP %s ↔ 服务端 %s，本次调用已拒绝。%s"
+        % (SERVER_VERSION, sv or "未知", hint))
+
+
 # ---------- 工具定义 ----------
 
 TOOLS = [
+    {
+        "name": "server_info",
+        "description": "读 MCP 与服务端的版本并判断是否兼容。排查问题先调这个："
+                       "compatible=false 时说明两端主.次版本不一致，其余工具都会被拒绝。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
     {
         "name": "list_tasks",
         "description": "列出 GoKanCal 任务。可按项目、状态、关键词过滤，也可只返回未归档的当前任务。"
@@ -371,7 +436,33 @@ def call_get_settings(args):
     }
 
 
+def call_server_info(args):
+    """版本自检。它自己不受版本门禁限制——否则版本不一致时连诊断都做不了。"""
+    out = {"mcpVersion": SERVER_VERSION, "serverUrl": BASE_URL, "compatible": False,
+           "updateUrl": BASE_URL + "/mcp/gokancal_mcp.py",
+           "docsUrl": BASE_URL + "/mcp/README.md",
+           "infoUrl": BASE_URL + "/mcp/info.json"}
+    try:
+        info = server_version(cache_sec=0)  # 单独问一次要的是当下状态，不吃缓存
+        sv = info.get("version") or ""
+        out.update({
+            "serverVersion": sv,
+            "serverCommit": info.get("commit") or "",
+            "serverBuildAt": info.get("buildAt") or "",
+            "compatible": _numver(sv)[:COMPAT_LEVEL] == _numver(SERVER_VERSION)[:COMPAT_LEVEL],
+        })
+        if not out["compatible"]:
+            out["hint"] = ("主.次版本不一致：除本工具外的调用都会被拒绝。"
+                           "请提示用户用 updateUrl 下载配套的 gokancal_mcp.py 覆盖本地文件，"
+                           "再重启 MCP 客户端。")
+    except RuntimeError as e:
+        out["error"] = str(e)
+        out["hint"] = "连不上服务端，先确认进程与地址是否正确"
+    return out
+
+
 TOOL_IMPL = {
+    "server_info": call_server_info,
     "list_tasks": call_list_tasks,
     "list_projects": call_list_projects,
     "create_task": call_create_task,
@@ -425,6 +516,10 @@ def handle(msg):
             _err(req_id, -32602, "未知工具：" + name)
             return
         try:
+            # 版本门禁：除 server_info 之外，调用前先确认两端「主.次」一致。
+            # 不一致就直接拒绝，别让它变成一堆看不懂的 404。
+            if name != "server_info":
+                version_gate()
             result = impl(args)
             # MCP 要求 text 内容块
             _send({"jsonrpc": "2.0", "id": req_id,

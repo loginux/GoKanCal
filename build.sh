@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="${VERSION:-1.2.0}"
+VERSION="${VERSION:-1.3.1}"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
 BUILD_AT="$(date +%Y-%m-%dT%H:%M:%S%z)"
 

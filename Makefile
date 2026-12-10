@@ -1,5 +1,5 @@
 BIN      := gokancal
-VERSION  ?= 1.2.0
+VERSION  ?= 1.3.1
 COMMIT   := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_AT := $(shell date +%Y-%m-%dT%H:%M:%S%z)
 LDFLAGS  := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildAt=$(BUILD_AT)

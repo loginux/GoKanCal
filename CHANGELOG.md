@@ -5,6 +5,44 @@
 
 ## [未发布]
 
+## [1.3.1] - 2026-12-10
+
+> 开发期间曾以 1.3.0 在局域网内测部署，未单独发布，条目并入本版。
+
+### 新增
+
+- **MCP 桥接随二进制一起分发**：`gokancal_mcp.py` 与 `mcp/README.md` 通过 `//go:embed` 打进可执行文件，
+  由服务端自己提供，agent 可以就地取到**与服务端同版本**的桥接文件：
+  - `GET /mcp/info.json` — 版本、文件大小、SHA256、更新时间指引
+  - `GET /mcp/gokancal_mcp.py` — 桥接源码（明文）
+  - `GET /mcp/README.md` — 桥接说明
+  - `GET /mcp/gokancal-mcp.tar.gz` — 上面两个文件打个包（运行时现压，不占二进制）
+  - `GET /mcp/` — 人看的端点说明
+- MCP 新增 `server_info` 工具：返回两端版本与 `compatible`，并给出 `updateUrl`（工具数 12 → 13）。
+- **「关于」面板**（顶栏 ⓘ）：版本与构建信息 + 桥接文件地址（带「下载」按钮）+ **一段可直接复制的提示词**。
+  提示词里的主机与端口用 `location.origin` 现算，从哪个地址打开就是哪个地址，不写死 IP。
+
+### 修复
+
+- 浏览器把 `/mcp/gokancal_mcp.py` 当纯文本展开、不落地文件。改为 `Content-Disposition: attachment`
+  并补 `X-Content-Type-Options: nosniff`；`/mcp/` 说明页保持内联。新增 `TestMCPServeDownloads` 守住。
+- 「关于」面板里静态 HTML 写的 `**粗体**` 不会解析（改 `<b>`）；`navigator.clipboard` 在 `http://`
+  下不可用（非安全上下文），改走 `execCommand` 兜底，两条都失败时自动选中文字提示 Ctrl+C。
+
+### 变更
+
+- **MCP 调用前做版本门禁**：探 `GET /api/version`（缓存 60 秒），两端「主.次」不一致就拒绝调用并说明
+  该升哪一侧；`server_info` 自身豁免，否则版本不一致时无法诊断。补丁位不同（如 1.3.0 ↔ 1.3.1）放行——
+  修 bug 不改接口形状，不该让 agent 停摆。
+- `SERVER_VERSION` 与主程序版本对齐，并加 `TestMCPVersionMatchesBuildDefault` 守住
+  「主程序升版本、忘了改 MCP」这个最常见的疏忽。
+- README/AGENTS 补上 `/mcp/` 契约与版本口径说明。
+
+### 未采纳
+
+- **预压缩内嵌**（把 `.py` 压成 `.gz` 再 embed）：仅省 15.5KB（占二进制 0.15%），却要在构建期多一道
+  「先生成 .gz」的步骤，且改完 `.py` 忘重压会静默发出旧文件。空间不值这个代价，故保持原样内嵌。
+
 ## [1.2.0] - 2026-12-09
 
 ### 新增

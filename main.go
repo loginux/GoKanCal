@@ -1,10 +1,14 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,13 +18,26 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
 
 //go:embed web
 var webFS embed.FS
+
+// MCP 桥接的源码与文档跟着二进制一起走：agent 可以直接从设备上取到
+// 与服务端同版本的 gokancal_mcp.py，不必去 GitHub 拉（那条路在内网常常不通）。
+// 内嵌是原样字节：压缩只省 15KB（约 0.15%），却要引入「预压缩产物忘了重新生成」
+// 这类静默失配，不划算。tar.gz 在运行时现压，不额外占二进制。
+//
+//go:embed mcp/gokancal_mcp.py
+var mcpPy []byte
+
+//go:embed mcp/README.md
+var mcpDoc []byte
 
 // 构建时通过 -ldflags "-X main.version=..." 注入
 var (
@@ -51,6 +68,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", st.api)
+	mux.HandleFunc("/mcp/", mcpServe)
 
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
@@ -439,4 +457,167 @@ func (s *Store) handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("数据库已从上传文件恢复：%d 个项目 / %d 个任务", len(snap.Projects), len(snap.Tasks))
 	writeJSON(w, http.StatusOK, snap)
+}
+
+// ---------- MCP 桥接分发 ----------
+//
+// 二进制里带着 MCP 的源码与文档，通过 /mcp/ 提供，让 agent 能「就地取版本」：
+// 服务端升级了，agent 取到的就是配套的那份，不必依赖外网，也不会版本错配。
+
+// mcpVersion 从内嵌源码里读出桥接自报的版本（与主程序版本应当一致）。
+// 故意不用 regexp：为了解析这一行把整个正则引擎（数百 KB）拖进二进制不值。
+func mcpVersion() string {
+	const key = `SERVER_VERSION = "`
+	s := string(mcpPy)
+	i := strings.Index(s, key)
+	if i < 0 {
+		return ""
+	}
+	s = s[i+len(key):]
+	j := strings.IndexByte(s, '"')
+	if j <= 0 {
+		return ""
+	}
+	return s[:j]
+}
+
+// 版本是否自洽：开发构建（version=dev）不参与比较
+func mcpSelfConsistent() bool {
+	return version == "dev" || mcpVersion() == version
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+var (
+	mcpArchiveOnce sync.Once
+	mcpArchiveData []byte
+	mcpArchiveErr  error
+)
+
+// mcpArchive 把两个文件打成一个 tar.gz（运行时现压，不占二进制空间）。
+// /mnt 卡上的空间很宽裕，这里图的是「下载一次就齐」。
+func mcpArchive() ([]byte, error) {
+	mcpArchiveOnce.Do(func() {
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gz)
+		for _, f := range []struct {
+			name string
+			data []byte
+		}{{"gokancal_mcp.py", mcpPy}, {"README.md", mcpDoc}} {
+			if err := tw.WriteHeader(&tar.Header{
+				Name: f.name, Mode: 0o644, Size: int64(len(f.data)), ModTime: time.Now(),
+			}); err != nil {
+				mcpArchiveErr = err
+				return
+			}
+			if _, err := tw.Write(f.data); err != nil {
+				mcpArchiveErr = err
+				return
+			}
+		}
+		if err := tw.Close(); err != nil {
+			mcpArchiveErr = err
+			return
+		}
+		if err := gz.Close(); err != nil {
+			mcpArchiveErr = err
+			return
+		}
+		mcpArchiveData = buf.Bytes()
+	})
+	return mcpArchiveData, mcpArchiveErr
+}
+
+func mcpServe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeErr(w, http.StatusMethodNotAllowed, "只支持 GET")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+
+	send := func(body []byte, ctype string) {
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		if r.Method == http.MethodHead {
+			return
+		}
+		w.Write(body)
+	}
+
+	switch r.URL.Path {
+	case "/mcp/info.json":
+		type fileEntry struct {
+			Name   string `json:"name"`
+			Size   int    `json:"size"`
+			SHA256 string `json:"sha256"`
+			URL    string `json:"url"`
+		}
+		archive, _ := mcpArchive()
+		info := map[string]any{
+			"mcpVersion": mcpVersion(),
+			"appVersion": version,
+			"commit":     commit,
+			"buildAt":    buildAt,
+			// 两端版本不一致时，agent 应当提示用户更新桥接文件，而不是硬跑
+			"selfConsistent": mcpSelfConsistent(),
+			"files": []fileEntry{
+				{Name: "gokancal_mcp.py", Size: len(mcpPy), SHA256: sha256Hex(mcpPy), URL: "/mcp/gokancal_mcp.py"},
+				{Name: "README.md", Size: len(mcpDoc), SHA256: sha256Hex(mcpDoc), URL: "/mcp/README.md"},
+			},
+			"archive":     "/mcp/gokancal-mcp.tar.gz",
+			"archiveSize": len(archive),
+			"updateHint":  "把 gokancal_mcp.py 覆盖到本机 MCP 配置指向的路径，然后重启 MCP 客户端",
+		}
+		body, err := json.MarshalIndent(info, "", "  ")
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "生成信息失败")
+			return
+		}
+		send(body, "application/json; charset=utf-8")
+
+	// 桥接源码与文档一律「下载」而不是在浏览器里展开：
+	// text/plain 会被浏览器当文本渲染，用户点了链接看不到文件落地，还容易手滑复制走半截。
+	// nosniff 挡住浏览器按内容猜类型。
+	case "/mcp/gokancal_mcp.py":
+		w.Header().Set("Content-Disposition", `attachment; filename="gokancal_mcp.py"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		send(mcpPy, "text/plain; charset=utf-8")
+
+	case "/mcp/README.md":
+		w.Header().Set("Content-Disposition", `attachment; filename="gokancal-mcp-README.md"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		send(mcpDoc, "text/plain; charset=utf-8")
+
+	case "/mcp/gokancal-mcp.tar.gz":
+		archive, err := mcpArchive()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "打包失败")
+			return
+		}
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Disposition", `attachment; filename="gokancal-mcp.tar.gz"`)
+		w.Header().Set("Content-Length", strconv.Itoa(len(archive)))
+		if r.Method == http.MethodHead {
+			return
+		}
+		w.Write(archive)
+
+	default:
+		body := fmt.Sprintf(`GoKanCal MCP 桥接（版本 %s，主程序 %s）
+
+  GET /mcp/info.json              版本、文件大小与 SHA256
+  GET /mcp/gokancal_mcp.py        Python 桥接源码（本机放哪都行，MCP 配置指过去即可）
+  GET /mcp/README.md              桥接说明与工具清单
+  GET /mcp/gokancal-mcp.tar.gz    上面两个文件打个包
+
+用法：下载 gokancal_mcp.py，用 GOKANCAL_URL 指向本服务后启动，例如
+  GOKANCAL_URL=http://%s python gokancal_mcp.py
+`, mcpVersion(), version, r.Host)
+		send([]byte(body), "text/plain; charset=utf-8")
+	}
 }

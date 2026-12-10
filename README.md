@@ -16,7 +16,7 @@
 整个应用是**一个可执行文件**：HTTP 服务、前端页面、SQLite 存储全在里面，不依赖数据库服务、
 不需要 Node/Python 运行时。Windows x64、Linux x64、IPQ4019（ARMv7/OpenWrt）跑的是同一份源码。
 
-命令名 `gokancal`，数据库默认 `gokancal.db`。当前版本 **1.2.0**。
+命令名 `gokancal`，数据库默认 `gokancal.db`。当前版本 **1.3.1**。
 
 ## 界面
 
@@ -61,6 +61,15 @@
 
 浅色 / 深色 / 跟随系统三档，底部状态栏一键切换。配色全部走 CSS 变量，
 键盘、折叠、拖拽这些交互在暗色下行为一致。
+
+### 关于 / MCP 接入
+
+![关于面板](docs/screenshots/about-light.png)
+
+顶栏 ⓘ 打开。除了版本与构建信息，这里放的是**给 AI agent 的接入材料**：桥接文件地址、
+以及一段**可直接复制的提示词**（主机、端口、版本号都已填好，粘给 agent 就能自己下载配置）。
+之所以从服务端发，是因为桥接文件内嵌在二进制里——服务端升到哪个版本，取到的就是哪个版本，
+不依赖外网，也不会出现"桥接比服务端旧"的错配。
 
 ## 功能
 
@@ -119,11 +128,19 @@
 - 可选结束日期，到点后不再生成
 - 完成后原卡留在已完成列，同时生成下一次；底部提示「已完成 · 下一次排到 明天 09:00」
 
+**MCP 接入（给 AI agent 用）**
+- 桥接文件随二进制分发，`/mcp/gokancal_mcp.py` 取到的永远与服务端同版本
+- 13 个工具：增删改查任务与项目、回收站恢复、读写配置、版本自检
+- **调用前做版本门禁**：两端「主.次」不一致直接拒绝，并指出该升哪一侧；`server_info` 自身豁免
+- 删除走软删除（进回收站），彻底删除**故意不开放给 agent**——不可逆操作只留界面入口
+- 关于面板里有一段可复制的提示词，用户不必自己研究 mcp.json 怎么填
+
 ## 目录
 
 ```
-main.go                HTTP 服务、路由、embed 静态资源、优雅退出
+main.go                HTTP 服务、路由、embed（前端 + MCP 桥接）、优雅退出
 store.go               数据模型、SQLite 建表与读写、循环推算
+mcp_test.go            桥接分发与版本一致性的测试
 web/index.html         前端（单文件，样式 + 逻辑）
 web/favicon.*          站点图标：svg（主用）/ 32px png / 180px apple-touch / 小 ico 兜底，随 embed 打包
 deploy/gokancal.init   OpenWrt procd 启动脚本
@@ -132,7 +149,8 @@ Makefile               同上，习惯用 make 的话
 AGENTS.md              给 AI Agent / 协作者的硬约束与评审清单
 CHANGELOG.md           版本更新记录
 LICENSE                MIT 许可证
-mcp/                   MCP 桥接（把 HTTP API 暴露成 agent 可调用的工具）
+mcp/gokancal_mcp.py    MCP 桥接（把 HTTP API 包成 agent 可调用的工具，随二进制分发）
+mcp/README.md          桥接的工具清单与版本口径
 docs/screenshots/      README 用的界面截图（不参与构建）
 dist/                  构建产物
 res/                   应用图标：gokancal.svg 源文件、gokancal.ico、各档 PNG
@@ -146,7 +164,7 @@ kanban-prototype.html  早期设计原型，仅存档，不参与构建
 
 ```bash
 go build -o gokancal.exe .       # 当前平台
-VERSION=1.2.0 ./build.sh         # 三个平台，产物在 dist/
+VERSION=1.3.1 ./build.sh         # 三个平台，产物在 dist/
 make all                         # 同上
 ```
 
@@ -252,7 +270,6 @@ systemctl daemon-reload && systemctl enable --now gokancal
 ## 接口
 
 写操作一律返回**全量快照**，前端拿到就整体重绘，不做增量合并。
-
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/state` | 全量 `{projects, tasks, seq}` |
@@ -280,6 +297,27 @@ systemctl daemon-reload && systemctl enable --now gokancal
 { "projects": [...], "tasks": [...], "seq": 42,
   "spawned": { "due": "2026-12-09", "dueTime": "09:00", "title": "巡检网关在线状态" } }
 ```
+
+## MCP（给 AI agent 用）
+
+桥接文件**内嵌在二进制里**，服务端自己分发，agent 就地取到与服务端同版本的那份
+（不用去 GitHub 下载——内网常常拿不到 release 资产）。顶栏「关于」面板里有一条**可直接复制的提示词**，
+把它粘给 AI 就行。
+
+| 路径 | 说明 |
+|---|---|
+| `/mcp/gokancal_mcp.py` | 桥接源码，明文，存到哪都行 |
+| `/mcp/README.md` | 工具清单与版本口径 |
+| `/mcp/info.json` | 版本、文件大小、SHA256 |
+| `/mcp/gokancal-mcp.tar.gz` | 两个文件打个包（运行时现压） |
+
+```bash
+curl -O http://<主机>:<端口>/mcp/gokancal_mcp.py
+GOKANCAL_URL=http://<主机>:<端口> python gokancal_mcp.py
+```
+
+**版本是硬对齐的**：两端「主.次」不一致时，除 `server_info` 外的调用会被直接拒绝并提示该升哪一侧；
+补丁位不同（1.3.0 ↔ 1.3.1）放行。升级服务端后记得重新取一次桥接文件。
 
 ## 循环规则
 
