@@ -349,11 +349,16 @@ button.done-sec:hover .car{color:var(--text-2)}
 .trash-op:hover{background:var(--sunken);color:var(--text);border-color:var(--border)}
 .trash-op.del:hover{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-line)}
 
-/* 侧栏项目上的删除按钮：hover 才出现，避免误点 */
-.proj-del{flex:0 0 auto;width:16px;height:16px;border-radius:5px;font-size:11px;line-height:16px;
-  text-align:center;color:var(--text-3);opacity:0;transition:.12s}
-.proj:hover .proj-del{opacity:.55}
-.proj .proj-del:hover{opacity:1;background:var(--danger-soft);color:var(--danger)}
+/* 项目右键菜单：重命名 / 删除。右键不会触发选中，也不容易误触 */
+.proj-ctx{position:fixed;z-index:70;min-width:112px;display:none;background:var(--card);
+  border:1px solid var(--border);border-radius:9px;padding:4px;
+  box-shadow:0 10px 28px rgba(25,25,18,.18),0 2px 8px rgba(25,25,18,.08)}
+.proj-ctx.open{display:block}
+.proj-ctx button{display:flex;width:100%;align-items:center;height:30px;padding:0 10px;
+  border-radius:6px;font-size:12.5px;color:var(--text-2);text-align:left;transition:.1s}
+.proj-ctx button:hover{background:var(--hover);color:var(--text)}
+.proj-ctx button.del:hover{background:var(--danger-soft);color:var(--danger)}
+.proj-rename{flex:1;min-width:0;height:22px;border:1px solid var(--accent);border-radius:6px;background:var(--card);font-size:12.5px;color:var(--text);padding:0 5px;outline:none}
 .arc-hint{font-size:12px;color:var(--text-3)}
 .arc-hint b{font-weight:500;color:var(--text-2)}
 .linkbtn{font-size:12px;color:var(--text-2);padding:2px 6px;border-radius:6px}
@@ -650,6 +655,12 @@ button.done-sec:hover .car{color:var(--text-2)}
 <div class="toast" id="toast"></div>
 
 <div class="mask" id="mask"></div>
+
+<!-- 项目右键菜单：重命名 / 删除 -->
+<div id="projCtx" class="proj-ctx">
+  <button data-act="rename">重命名</button>
+  <button data-act="delete" class="del">删除</button>
+</div>
 
 <div class="modal-wrap" id="modalWrap">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
@@ -1249,13 +1260,11 @@ button.done-sec:hover .car{color:var(--text-2)}
     const all = {id:'all', name:'全部项目', color:'#8A8A83'};
     $('#projects').innerHTML = [all].concat(db.projects).map(p => {
       const open = db.tasks.filter(t => t.status !== 'done' && (p.id === 'all' || t.projectId === p.id)).length;
-      const del = p.id === 'all' ? ''
-        : `<span class="proj-del" data-del="${p.id}" title="删除项目" role="button">✕</span>`;
-      return `<button class="proj${view.projectId === p.id ? ' active' : ''}" data-proj="${p.id}">
+      return `<button class="proj${view.projectId === p.id ? ' active' : ''}" data-proj="${p.id}"
+        ${p.id === 'all' ? '' : 'title="右键：重命名 / 删除"'}>
         <span class="proj-dot" style="background:${cssColor(p.color)}"></span>
         <span class="proj-name">${esc(p.name)}</span>
         <span class="proj-count">${open}</span>
-        ${del}
       </button>`;
     }).join('');
   }
@@ -1641,25 +1650,98 @@ button.done-sec:hover .car{color:var(--text-2)}
   $('#search').addEventListener('input', e => { view.q = e.target.value.trim(); refresh(); });
 
   $('#projects').addEventListener('click', e => {
-    // 删除按钮先判，避免点删除顺带把项目切过去
-    const del = e.target.closest('[data-del]');
-    if(del){
-      const id = del.dataset.del;
-      const p = db.projects.find(x => x.id === id);
-      if(!p) return;
-      const n = db.tasks.filter(t => t.projectId === id).length;
-      const msg = n
-        ? '删除项目「' + p.name + '」？\n它下面的 ' + n + ' 个任务会一起放进回收站，之后可以恢复。'
-        : '删除项目「' + p.name + '」？\n可以在「回收站」里恢复。';
-      if(!confirm(msg)) return;
-      push('DELETE', '/api/projects/' + id);
-      return;
-    }
     const b = e.target.closest('.proj');
     if(!b) return;
     view.projectId = b.dataset.proj;
     render();
   });
+
+  /* 项目右键菜单：重命名 / 删除。
+     双击之所以不行：第一击选中项目会重渲染侧栏，第二击落在换出来的新节点上，
+     浏览器的 dblclick 就不触发了。右键没有这个问题，也不容易误触。 */
+  const projCtx = $('#projCtx');
+  let ctxProj = null;
+
+  $('#projects').addEventListener('contextmenu', e => {
+    const b = e.target.closest('.proj');
+    if(!b || b.dataset.proj === 'all') return;
+    e.preventDefault();
+    e.stopPropagation();           // 别让 document 上的关闭逻辑把它立刻关掉
+    ctxProj = db.projects.find(x => x.id === b.dataset.proj);
+    if(!ctxProj) return;
+    projCtx.classList.add('open');
+    const r = projCtx.getBoundingClientRect();
+    projCtx.style.left = Math.min(e.clientX, innerWidth - r.width - 10) + 'px';
+    projCtx.style.top = Math.min(e.clientY, innerHeight - r.height - 10) + 'px';
+  });
+
+  projCtx.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if(!b || !ctxProj) return;
+    const act = b.dataset.act;
+    const id = ctxProj.id;
+    closeProjCtx();
+    if(act === 'rename'){
+      startProjectRename(db.projects.find(x => x.id === id) || ctxProj);
+    } else if(act === 'delete'){
+      deleteProjectFlow(id);
+    }
+  });
+
+  function closeProjCtx(){
+    projCtx.classList.remove('open');
+    ctxProj = null;
+  }
+
+  // 点菜单外（左键/右键）都收起菜单
+  document.addEventListener('click', e => {
+    if(projCtx.classList.contains('open') && !projCtx.contains(e.target)) closeProjCtx();
+  });
+  document.addEventListener('contextmenu', e => {
+    if(projCtx.classList.contains('open') && !projCtx.contains(e.target)) closeProjCtx();
+  });
+
+  function startProjectRename(p){
+    const sp = document.querySelector('.proj[data-proj="' + p.id + '"] .proj-name');
+    if(!sp || sp.querySelector('input')) return;
+    const input = document.createElement('input');
+    input.className = 'proj-rename';
+    input.value = p.name;
+    input.maxLength = 40;
+    sp.textContent = '';
+    sp.appendChild(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = save => {
+      if(done) return;
+      done = true;
+      const name = input.value.trim();
+      if(save && name && name !== p.name){
+        // 只改名字，颜色传空表示不动
+        push('PUT', '/api/projects/' + p.id, { name: name, color: '' });
+      } else {
+        renderSidebar();
+      }
+    };
+    // 行内输入框长在 <button> 里：掐掉冒泡，否则回车会触发按钮默认行为
+    input.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      if(ev.key === 'Enter'){ ev.preventDefault(); finish(true); }
+      else if(ev.key === 'Escape'){ ev.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+  }
+
+  function deleteProjectFlow(id){
+    const p = db.projects.find(x => x.id === id);
+    if(!p) return;
+    const n = db.tasks.filter(t => t.projectId === id).length;
+    const msg = n
+      ? '删除项目「' + p.name + '」？\n它下面的 ' + n + ' 个任务会一起放进回收站，之后可以恢复。'
+      : '删除项目「' + p.name + '」？\n可以在「回收站」里恢复。';
+    if(confirm(msg)) push('DELETE', '/api/projects/' + id);
+  }
 
   $('#btnAddProj').addEventListener('click', () => {
     $('#newProj').style.display = 'block';
@@ -2501,6 +2583,7 @@ button.done-sec:hover .car{color:var(--text-2)}
   document.addEventListener('keydown', e => {
     if(e.key === 'Escape'){
       if(pkCtx) closePicker();
+      else if(projCtx.classList.contains('open')) closeProjCtx();
       else if(modalOpen) closeModal();
       else if(settingsOpen) closeSettings();
       else if(aboutOpen) closeAbout();

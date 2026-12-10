@@ -22,9 +22,19 @@ import time
 import urllib.request
 import urllib.error
 
+# Windows 上 Python 的标准流默认按 ANSI 代码页（中文环境是 cp936/GBK）编解码，
+# 而 MCP 走的是 UTF-8 的 JSON-RPC。不显式指定的话，客户端发来的「部门」（UTF-8）
+# 会被当 GBK 解成「閮ㄩ棬」再原样存进库——界面上就是一串乱码。
+# 三路都压成 UTF-8；errors=replace 保证遇到脏字节时降级而不是让桥接崩掉。
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError, ValueError):  # 老版本 Python 或非文本流
+        pass
+
 SERVER_NAME = "gokancal"
 # 与主程序版本对齐；改主程序版本时这里要一起改（CI 的 Release 会把两者一起打包）
-SERVER_VERSION = "1.3.1"
+SERVER_VERSION = "1.3.2"
 # 兼容口径：只比「主.次」，补丁位不同不算不兼容（1.2.0 ↔ 1.2.1 允许）
 COMPAT_LEVEL = 2
 
@@ -481,7 +491,9 @@ TOOL_IMPL = {
 # ---------- 最小 stdio JSON-RPC ----------
 
 def _send(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    # ensure_ascii=True：出站一律 \uXXXX 转义，成为纯 ASCII，
+    # 对端即使按别的编码解也不会把中文读坏（stdin 那边已经处理过入站）
+    sys.stdout.write(json.dumps(obj, ensure_ascii=True) + "\n")
     sys.stdout.flush()
 
 

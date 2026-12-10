@@ -5,6 +5,22 @@
 
 ## [未发布]
 
+## [1.3.2] - 2026-12-10
+
+### 修复
+
+- **Windows 下经 MCP 写入的中文是乱码**（「部门」存成「閮ㄩ棬」）。根因：Windows 的 Python 默认按
+  ANSI 代码页（cp936）编解码标准流，而 MCP 走 UTF-8 的 JSON-RPC——UTF-8 字节被当 GBK 解。
+  修复：桥接启动时把 `stdin/stdout/stderr` 显式重配为 UTF-8；出站 JSON 改为 `ensure_ascii=True`
+  （纯 ASCII 过线，对端按任何编码解都不会读坏）。已实测：在剥掉 UTF-8 环境变量、编码退化为 cp936
+  的管道里，修复前存乱码、修复后逐字符一致。
+
+### 新增
+
+- **侧栏项目右键菜单**：`重命名`（行内编辑，Enter 保存 / Esc 取消 / 点别处保存，空值视为取消）
+  与 `删除`（任务数确认，软删除进回收站）。原 hover ✕ 移入菜单，右键不会触发选中也不易误触。
+  双击改名不可行：第一击选中项目会重渲染侧栏，第二击落在新节点上，`dblclick` 不再触发。
+
 ## [1.3.1] - 2026-12-10
 
 > 开发期间曾以 1.3.0 在局域网内测部署，未单独发布，条目并入本版。
@@ -21,9 +37,18 @@
 - MCP 新增 `server_info` 工具：返回两端版本与 `compatible`，并给出 `updateUrl`（工具数 12 → 13）。
 - **「关于」面板**（顶栏 ⓘ）：版本与构建信息 + 桥接文件地址（带「下载」按钮）+ **一段可直接复制的提示词**。
   提示词里的主机与端口用 `location.origin` 现算，从哪个地址打开就是哪个地址，不写死 IP。
+- **侧栏项目右键菜单**：`重命名`（行内编辑，Enter 保存 / Esc 取消 / 点别处保存，空值视为取消）
+  与 `删除`（带任务数确认，走软删除）。原 hover ✕ 移入菜单。
+  双击改名不可行的原因：第一击选中项目会重渲染侧栏，第二击落在新节点上，`dblclick` 不再触发。
+  均走既有接口（`PUT /api/projects/{id}` / `DELETE`），无新增接口。此前 MCP 能改名而界面不能，对不齐。
 
 ### 修复
 
+- **Windows 下经 MCP 写入的中文是乱码**（「部门」存成「閮ㄩ棬」）。根因：Windows 的 Python 默认
+  按 ANSI 代码页（cp936）编解码标准流，而 MCP 走 UTF-8 的 JSON-RPC——UTF-8 字节被当 GBK 解。
+  修复：桥接启动时把 `stdin/stdout/stderr` 显式重配为 UTF-8；出站 JSON 改为
+  `ensure_ascii=True`（\uXXXX 转义，纯 ASCII 过线，对端按任何编码解都不会读坏）。
+  已实测：在剥掉 UTF-8 环境变量的管道里（编码退化为 cp936），修复前存乱码、修复后逐字符一致。
 - 浏览器把 `/mcp/gokancal_mcp.py` 当纯文本展开、不落地文件。改为 `Content-Disposition: attachment`
   并补 `X-Content-Type-Options: nosniff`；`/mcp/` 说明页保持内联。新增 `TestMCPServeDownloads` 守住。
 - 「关于」面板里静态 HTML 写的 `**粗体**` 不会解析（改 `<b>`）；`navigator.clipboard` 在 `http://`
