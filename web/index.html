@@ -1386,9 +1386,18 @@ button.done-sec:hover .car{color:var(--text-2)}
   function calChip(t, virtual){
     const u = urgencyOf(t);
     const rep = t.repeat && t.repeat.freq !== 'none' && t.status !== 'done';
+    // 已完成卡片落在完成日，不再显示原截止日的时刻（容易被读成"完成时刻"）
+    const tm = t.status === 'done' ? '' : t.dueTime;
     return `<div class="cal-chip u-${u.k}${virtual ? ' virtual' : ''}" data-id="${t.id}" style="--cc:${u.c};--cbg:${u.bg}">
-      ${t.dueTime ? `<span class="ct">${esc(t.dueTime)}</span>` : ''}${rep ? '<span class="rep">↻</span>' : ''}<span class="cn">${esc(t.title)}</span>
+      ${tm ? `<span class="ct">${esc(tm)}</span>` : ''}${rep ? '<span class="rep">↻</span>' : ''}<span class="cn">${esc(t.title)}</span>
     </div>`;
+  }
+
+  // 任务在日历上落哪一天：未完成看截止日；已完成回填到完成当天。
+  // 旧脏数据没有 doneAt 就退回截止日；两者都空才不进日历。
+  function calAnchor(t){
+    if(t.status === 'done') return t.doneAt || t.due || '';
+    return t.due || '';
   }
 
   function calCellHTML(d, inMonth, entries, key, cap){
@@ -1433,7 +1442,7 @@ button.done-sec:hover .car{color:var(--text-2)}
     const add = (key, t, v) => { (byDay[key] = byDay[key] || []).push({ t: t, v: !!v }); };
     const occupied = (key, t) => (byDay[key] || []).some(e => !e.v && e.t.title === t.title && e.t.projectId === t.projectId);
 
-    list.forEach(t => { if(t.due) add(t.due, t, false); });
+    list.forEach(t => { const d = calAnchor(t); if(d) add(d, t, false); });
 
     // 循环任务：把展示区间内的后续每一次都投影出来，仅用于日历展示，不落库
     list.forEach(t => {
@@ -1470,10 +1479,10 @@ button.done-sec:hover .car{color:var(--text-2)}
       if(k.slice(0, 7) !== prefix) return;
       byDay[k].forEach(e => e.v ? virtInMonth++ : realInMonth++);
     });
-    const noDue = list.filter(t => !t.due).length;
+    const noDue = list.filter(t => !calAnchor(t)).length;
     $('#calStat').textContent = `本月 ${realInMonth} 个任务`
       + (virtInMonth ? ` + ${virtInMonth} 个循环预排` : '')
-      + (noDue ? ` · ${noDue} 个无截止日未显示` : '');
+      + (noDue ? ` · ${noDue} 个无日期未显示` : '');
   }
 
   /* ---------- 归档视图 ---------- */
@@ -1840,7 +1849,7 @@ button.done-sec:hover .car{color:var(--text-2)}
             <i class="daypop-dot" style="background:${u.k === 'done' ? 'var(--uc-done)' : u.c}"></i>
             <span>${esc(t.title)}</span>
             ${e.v ? '<span class="dpv">预排</span>' : ''}
-            ${t.dueTime ? `<span class="dpt">${esc(t.dueTime)}</span>` : ''}
+            ${t.status !== 'done' && t.dueTime ? `<span class="dpt">${esc(t.dueTime)}</span>` : ''}
           </button>`;
         }).join('')
       + `<button class="daypop-add" data-pop-new="${dateStr}">+ 在这一天新建任务</button>`;
