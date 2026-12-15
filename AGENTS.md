@@ -65,7 +65,9 @@ tasks_live    = tasks    WHERE deleted_at = ''
 ### 4.2 不变量（改代码时必须仍然成立）
 
 1. **日期是纯字符串**，格式固定 `YYYY-MM-DD`；时间固定 `HH:MM`。字典序即时间序，不要改成 Unix 时间戳或 `time.Time` 落库。
-2. `due` 允许为空（无截止日）。空值的任务**不进日历**，但进看板。
+2. `due` 允许为空（无截止日）。**日历落点口径**：未完成任务落在 `due`（空则不进日历，但进看板）；
+   已完成任务落在 `doneAt`（`doneAt` 空退回 `due`，两者都空才不进日历），已完成卡片不显示 `dueTime`。
+   改这条要同步 `calAnchor()` 与 README 的日历描述。
 3. `status = done` 时 `done_at` 必须非空；`status != done` 时 `done_at` 必须为空。这条由 `normalizeTask` / `UpdateTask` 维护。
 4. `rolled = 1` 表示"这张循环卡已经滚动生成过下一次"。`nextTask` 见到 `rolled` 直接返回 false —— **这是防重复生成的唯一保险，不要删**。
 5. `repeat_rule` 存 JSON 字符串，读取时必须过 `normalizeRepeat()`（非法 `freq` 归零为 `none`、`every < 1` 修正为 1、`until` 格式错误则清空）。前端传来的数据不可信。
