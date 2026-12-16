@@ -34,7 +34,7 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
 
 SERVER_NAME = "gokancal"
 # 与主程序版本对齐；改主程序版本时这里要一起改（CI 的 Release 会把两者一起打包）
-SERVER_VERSION = "1.3.3"
+SERVER_VERSION = "1.3.4"
 # 兼容口径：只比「主.次」，补丁位不同不算不兼容（1.2.0 ↔ 1.2.1 允许）
 COMPAT_LEVEL = 2
 
